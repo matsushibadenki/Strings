@@ -54,6 +54,7 @@ struct KeyboardLayout {
 
 struct KeyboardView: View {
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let layout: KeyboardLayout
     let pressed: Set<Int>
     let showLabels: Bool
@@ -110,11 +111,19 @@ struct KeyboardView: View {
         let radius: CGFloat = miniature ? (black ? 2 : 3) : (black ? 5 : 7)
         return UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius)
             .fill(LinearGradient(
-                colors: down ? [accent.opacity(0.75), accent] : black
+                colors: black
                     ? [Color(white: 0.11), Color(white: 0.23)]
                     : [Color(red: 0.85, green: 0.82, blue: 0.76), Color(red: 0.99, green: 0.97, blue: 0.92)],
                 startPoint: .top, endPoint: .bottom
             ))
+            .overlay {
+                UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius)
+                    .fill(LinearGradient(colors: [accent.opacity(0.75), accent],
+                                         startPoint: .top, endPoint: .bottom))
+                    .opacity(down ? 1 : 0)
+                    .scaleEffect(x: 1, y: down && !reduceMotion ? 0.98 : 1, anchor: .top)
+            }
+            .animation((down ? InstrumentMotion.touch : .release).animation(reduced: reduceMotion), value: down)
             .shadow(color: .black.opacity(black ? 0.4 : 0), radius: 3, y: 3)
             .overlay(alignment: .bottom) {
                 if labelVisible {

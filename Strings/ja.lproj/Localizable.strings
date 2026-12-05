@@ -51,5 +51,15 @@
 "Bow position (fingerboard to bridge)" = "弦上の接点（指板側から駒側）";
 "Expr." = "表現";
 "Bow speed" = "弓速";
-"Waveguide (experimental)" = "ウェーブガイド（試験）";
-"Waveguide for sustained bowing, starting with the next note." = "次に弾く持続弓からウェーブガイドを使用します。";
+"Waveguide for sustained bowing and legato, starting with the next bow stroke." = "次の弓のひと引きから、持続弓とレガートにウェーブガイドを使います。";
+"Waveguide" = "ウェーブガイド";
+
+"Low-pass filter" = "ローパスフィルター";
+"Filter slope" = "フィルターの傾き";
+"12 dB/oct filter slope" = "フィルターの傾き 12 dB/oct";
+"12 dB/oct" = "12 dB/oct";
+"24 dB/oct" = "24 dB/oct";
+"Filter cutoff" = "カットオフ周波数";
+"Filter resonance" = "フィルターのレゾナンス";
+"Cutoff" = "カットオフ";
+"Res." = "レゾナンス";

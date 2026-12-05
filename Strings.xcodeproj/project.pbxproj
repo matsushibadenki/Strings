@@ -7,10 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0B08F846E9FA2D556020F3BA /* InstrumentMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12B91537B7A528775EAAB05 /* InstrumentMotion.swift */; };
 		12D99022BBCEE802C3CB4BA9 /* StringsMIDI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3432CB5F1C8BA639553AE14D /* StringsMIDI.swift */; };
 		16DE4899CE84EF2D632785EA /* StringsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499C51301DD1E5B8253DB29 /* StringsModel.swift */; };
 		1809CEBFB63E135B050B5517 /* StringsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499C51301DD1E5B8253DB29 /* StringsModel.swift */; };
 		264AFC72B2B033F40FEBB1E3 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7AB28F0C6C51B8FD52E7E7FB /* InfoPlist.strings */; };
+		2DDF3692B057E9CF8EB0A354 /* anime.umd.min.js in Resources */ = {isa = PBXBuildFile; fileRef = 2D172CB7DCCDDE856A3C5F58 /* anime.umd.min.js */; };
 		37953AB84D6821E10C14E231 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = C2BAA0A88C0C2DE20D6817C4 /* Localizable.strings */; };
 		381232F0F0A1747AEF43794E /* StringsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499C51301DD1E5B8253DB29 /* StringsModel.swift */; };
 		3FCC3E0CA19E353043183C88 /* StringsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499C51301DD1E5B8253DB29 /* StringsModel.swift */; };
@@ -24,6 +26,7 @@
 		79C3153B36A5B71DE2981F4C /* PerformanceParameter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F97FEEB1C8DFBD75CC6E03 /* PerformanceParameter.swift */; };
 		838966E84E29B6AFB4B82D59 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = C2BAA0A88C0C2DE20D6817C4 /* Localizable.strings */; };
 		856F7D3B3C01FABB02ACBC0A /* StringsMIDI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3432CB5F1C8BA639553AE14D /* StringsMIDI.swift */; };
+		877113B118E8BCF3ECC17281 /* InstrumentMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12B91537B7A528775EAAB05 /* InstrumentMotion.swift */; };
 		9386D142B05828501941D6D6 /* StringsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00F5000E85726892F513AE0 /* StringsApp.swift */; };
 		9B6A3FC9D8DE5E73962F6380 /* StringsAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACEDA624FD00F906FF9E3730 /* StringsAudioUnit.swift */; };
 		9D47CACEE9F75D3338BDB296 /* PerformanceParameter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F97FEEB1C8DFBD75CC6E03 /* PerformanceParameter.swift */; };
@@ -34,10 +37,13 @@
 		C5922AE90835CAB88E2C908C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7AB28F0C6C51B8FD52E7E7FB /* InfoPlist.strings */; };
 		CD113DFF92DEBE0E6B0BCD3C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7AB28F0C6C51B8FD52E7E7FB /* InfoPlist.strings */; };
 		CE5A12C3E58E004068F2C0BF /* StringsAudioUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACEDA624FD00F906FF9E3730 /* StringsAudioUnit.swift */; };
+		DB8DC2D645659A7B6B2C94CB /* Anime-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4DD460766CA8600389E46FC9 /* Anime-LICENSE.txt */; };
 		DD280FCA0261715073CE741B /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFF1205E41220D7A3B02C7C /* KeyboardView.swift */; };
 		E2720D198455EB9C802DCA47 /* StringsAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEF460F2363DAEEBDD7D3227 /* StringsAudio.swift */; };
 		E41531918AB0BA31A0C8F504 /* StringsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00F5000E85726892F513AE0 /* StringsApp.swift */; };
+		F28CC477C22EA3A13D68AB7D /* anime.umd.min.js in Resources */ = {isa = PBXBuildFile; fileRef = 2D172CB7DCCDDE856A3C5F58 /* anime.umd.min.js */; };
 		F54B84648C0476232AE496F8 /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFF1205E41220D7A3B02C7C /* KeyboardView.swift */; };
+		F5A8498403CE43D293A9DC52 /* Anime-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4DD460766CA8600389E46FC9 /* Anime-LICENSE.txt */; };
 		F9E334B19E9CB3DCFE55C710 /* PerformanceParameter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F97FEEB1C8DFBD75CC6E03 /* PerformanceParameter.swift */; };
 /* End PBXBuildFile section */
 
@@ -88,8 +94,10 @@
 		04F97FEEB1C8DFBD75CC6E03 /* PerformanceParameter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceParameter.swift; sourceTree = "<group>"; };
 		05459B652D8AF4991827D2BC /* Strings.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Strings.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DFF1205E41220D7A3B02C7C /* KeyboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardView.swift; sourceTree = "<group>"; };
+		2D172CB7DCCDDE856A3C5F58 /* anime.umd.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = anime.umd.min.js; sourceTree = "<group>"; };
 		3432CB5F1C8BA639553AE14D /* StringsMIDI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringsMIDI.swift; sourceTree = "<group>"; };
 		431A49D215B6148FC9EFAA66 /* Strings-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Strings-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		4DD460766CA8600389E46FC9 /* Anime-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Anime-LICENSE.txt"; sourceTree = "<group>"; };
 		7499C51301DD1E5B8253DB29 /* StringsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringsModel.swift; sourceTree = "<group>"; };
 		898F341330C286B9FD370034 /* StringsAU-iOS.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = "StringsAU-iOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		8A9A5F27082F3F9CFB718469 /* StringsAU-macOS.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "StringsAU-macOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -102,6 +110,7 @@
 		CE84137BB5833E6AFB8AB609 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		CEF460F2363DAEEBDD7D3227 /* StringsAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringsAudio.swift; sourceTree = "<group>"; };
 		E3B2D43A286C69052A9C2C32 /* MIDIInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIInput.swift; sourceTree = "<group>"; };
+		F12B91537B7A528775EAAB05 /* InstrumentMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstrumentMotion.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -122,6 +131,15 @@
 			);
 			sourceTree = "<group>";
 		};
+		A1AD88CC7562259FD878485D /* AnimationResources */ = {
+			isa = PBXGroup;
+			children = (
+				4DD460766CA8600389E46FC9 /* Anime-LICENSE.txt */,
+				2D172CB7DCCDDE856A3C5F58 /* anime.umd.min.js */,
+			);
+			path = AnimationResources;
+			sourceTree = "<group>";
+		};
 		C72077077B098C1F72832758 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -136,6 +154,7 @@
 		EE855AFC71C15E0B0A08BA85 /* Strings */ = {
 			isa = PBXGroup;
 			children = (
+				F12B91537B7A528775EAAB05 /* InstrumentMotion.swift */,
 				0DFF1205E41220D7A3B02C7C /* KeyboardView.swift */,
 				E3B2D43A286C69052A9C2C32 /* MIDIInput.swift */,
 				04F97FEEB1C8DFBD75CC6E03 /* PerformanceParameter.swift */,
@@ -143,6 +162,7 @@
 				CEF460F2363DAEEBDD7D3227 /* StringsAudio.swift */,
 				3432CB5F1C8BA639553AE14D /* StringsMIDI.swift */,
 				7499C51301DD1E5B8253DB29 /* StringsModel.swift */,
+				A1AD88CC7562259FD878485D /* AnimationResources */,
 				7AB28F0C6C51B8FD52E7E7FB /* InfoPlist.strings */,
 				C2BAA0A88C0C2DE20D6817C4 /* Localizable.strings */,
 			);
@@ -290,8 +310,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F5A8498403CE43D293A9DC52 /* Anime-LICENSE.txt in Resources */,
 				C5922AE90835CAB88E2C908C /* InfoPlist.strings in Resources */,
 				46D1DC1596927785E9358B26 /* Localizable.strings in Resources */,
+				F28CC477C22EA3A13D68AB7D /* anime.umd.min.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -299,8 +321,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DB8DC2D645659A7B6B2C94CB /* Anime-LICENSE.txt in Resources */,
 				CD113DFF92DEBE0E6B0BCD3C /* InfoPlist.strings in Resources */,
 				838966E84E29B6AFB4B82D59 /* Localizable.strings in Resources */,
+				2DDF3692B057E9CF8EB0A354 /* anime.umd.min.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -394,6 +418,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				877113B118E8BCF3ECC17281 /* InstrumentMotion.swift in Sources */,
 				DD280FCA0261715073CE741B /* KeyboardView.swift in Sources */,
 				A45572EB378C1B4DA3F04522 /* MIDIInput.swift in Sources */,
 				66F832A246C68D93501D518D /* PerformanceParameter.swift in Sources */,
@@ -408,6 +433,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0B08F846E9FA2D556020F3BA /* InstrumentMotion.swift in Sources */,
 				F54B84648C0476232AE496F8 /* KeyboardView.swift in Sources */,
 				9E02FB09A59919C75606B9BD /* MIDIInput.swift in Sources */,
 				9D47CACEE9F75D3338BDB296 /* PerformanceParameter.swift in Sources */,
@@ -631,7 +657,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -718,7 +744,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;

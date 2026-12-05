@@ -51,5 +51,15 @@
 "Bow position (fingerboard to bridge)" = "Bow position (fingerboard to bridge)";
 "Expr." = "Expr.";
 "Bow speed" = "Bow speed";
-"Waveguide (experimental)" = "Waveguide (experimental)";
-"Waveguide for sustained bowing, starting with the next note." = "Waveguide for sustained bowing, starting with the next note.";
+"Waveguide for sustained bowing and legato, starting with the next bow stroke." = "Waveguide for sustained bowing and legato, starting with the next bow stroke.";
+"Waveguide" = "Waveguide";
+
+"Low-pass filter" = "Low-pass filter";
+"Filter slope" = "Filter slope";
+"12 dB/oct filter slope" = "12 dB/oct filter slope";
+"12 dB/oct" = "12 dB/oct";
+"24 dB/oct" = "24 dB/oct";
+"Filter cutoff" = "Filter cutoff";
+"Filter resonance" = "Filter resonance";
+"Cutoff" = "Cutoff";
+"Res." = "Res.";

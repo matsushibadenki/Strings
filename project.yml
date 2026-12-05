@@ -7,7 +7,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "4"
     SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/NativeEngine/StringsDSP.h"
     LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(DERIVED_FILE_DIR)"]
     OTHER_LDFLAGS: ["$(inherited)", "-lstrings_native"]
@@ -26,7 +26,7 @@ targetTemplates:
     sources:
       - AudioUnit/StringsAudioUnit.swift
       - path: Strings
-        excludes: [StringsApp.swift, KeyboardView.swift, StringsAudio.swift, MIDIInput.swift]
+        excludes: [StringsApp.swift, KeyboardView.swift, StringsAudio.swift, MIDIInput.swift, InstrumentMotion.swift, AnimationResources]
     settings:
       base:
         PRODUCT_NAME: StringsAudioUnit

@@ -20,6 +20,14 @@ void strings_dsp_set_brightness(StringsDSP * _Nonnull strings, float amount);
 void strings_dsp_set_expression(StringsDSP * _Nonnull strings, float amount);
 void strings_dsp_set_reverb(StringsDSP * _Nonnull strings, float amount);
 void strings_dsp_set_performance(StringsDSP * _Nonnull strings, uint32_t index, float value);
+void strings_dsp_set_filter_enabled(StringsDSP * _Nonnull strings, bool enabled);
+void strings_dsp_set_filter_slope_12(StringsDSP * _Nonnull strings, bool enabled);
+void strings_dsp_set_filter_cutoff(StringsDSP * _Nonnull strings, float hz);
+void strings_dsp_set_filter_resonance(StringsDSP * _Nonnull strings, float amount);
+float strings_dsp_filter_cutoff(StringsDSP * _Nonnull strings);
+float strings_dsp_filter_resonance(StringsDSP * _Nonnull strings);
+void strings_dsp_automate_filter_cutoff(StringsDSP * _Nonnull strings, float hz);
+void strings_dsp_automate_filter_resonance(StringsDSP * _Nonnull strings, float amount);
 void strings_dsp_render(StringsDSP * _Nonnull strings, float * _Nonnull left,
                      float * _Nonnull right, uint32_t frames);
 

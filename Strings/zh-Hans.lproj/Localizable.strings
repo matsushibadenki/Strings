@@ -51,5 +51,15 @@
 "Bow position (fingerboard to bridge)" = "弦上接触点（指板侧至琴码侧）";
 "Expr." = "表情";
 "Bow speed" = "弓速";
-"Waveguide (experimental)" = "波导（实验）";
-"Waveguide for sustained bowing, starting with the next note." = "从下一次持续弓奏开始使用波导。";
+"Waveguide for sustained bowing and legato, starting with the next bow stroke." = "从下一次起弓开始，持续弓奏和连奏使用波导。";
+"Waveguide" = "波导";
+
+"Low-pass filter" = "低通滤波器";
+"Filter slope" = "滤波斜率";
+"12 dB/oct filter slope" = "12 dB/oct 滤波斜率";
+"12 dB/oct" = "12 dB/oct";
+"24 dB/oct" = "24 dB/oct";
+"Filter cutoff" = "滤波器截止频率";
+"Filter resonance" = "滤波器共振";
+"Cutoff" = "截止频率";
+"Res." = "共振";

@@ -1,4 +1,4 @@
-//! Experimental two-segment bowed string with a nonlinear bow junction.
+//! Two-segment bowed string with a nonlinear bow junction.
 
 #[derive(Default)]
 struct Reflection {
@@ -54,6 +54,11 @@ impl Waveguide {
         self.radiation = 0.0;
         self.stuck = false;
         self.active = active;
+    }
+
+    #[cfg(test)]
+    pub(super) fn history_frames(&self) -> usize {
+        self.history
     }
 
     fn read(&self, line: &[f32], delay: f32) -> f32 {
@@ -115,10 +120,11 @@ impl Waveguide {
         let toward_bridge = from_finger + transfer;
         self.to_finger[self.cursor] = from_bridge + transfer;
         self.to_bridge[self.cursor] = toward_bridge;
-        let at_bridge = if bridge_delay < 2.0 {
-            toward_bridge
+        let radiation_delay = bridge_delay * 0.5;
+        let at_bridge = if radiation_delay < 1.0 {
+            toward_bridge + radiation_delay * (self.read(&self.to_bridge, 1.0) - toward_bridge)
         } else {
-            self.read(&self.to_bridge, bridge_delay * 0.5)
+            self.read(&self.to_bridge, radiation_delay)
         };
         self.cursor = (self.cursor + 1) & self.mask;
         self.history = (self.history + 1).min(self.mask);

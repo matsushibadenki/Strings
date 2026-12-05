@@ -2,8 +2,16 @@
 use std::f32::consts::TAU;
 
 mod body;
+mod ffi;
+mod filter;
+mod room;
+#[cfg(test)]
+mod tests;
 mod waveguide;
 use body::BodyResonance;
+pub use ffi::*;
+use filter::LowPass;
+use room::Room;
 use waveguide::Waveguide;
 
 const VOICES: usize = 32;
@@ -15,7 +23,7 @@ const VIBRATO_HZ: [f32; 3] = [4.7, 5.3, 5.9];
 const VIBRATO_DEPTH: [f32; 3] = [0.0027, 0.0038, 0.0031];
 const BOW_ENTRY_SECONDS: [f32; 3] = [0.004, 0.0, 0.009];
 
-// Matches the order of PerformanceParameter in Swift.
+// Normalized controls in AU address order from Expression through Bow Speed (5–15).
 const PERFORMANCE_DEFAULTS: [f32; 11] = [1.0, 1.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5];
 
 struct BowPerformance {
@@ -176,6 +184,19 @@ impl Voice {
         self.glide_step = (self.target_frequency - self.frequency) / self.glide_frames as f32;
     }
 
+    fn advance_glide(&mut self) -> bool {
+        if self.glide_frames == 0 {
+            return false;
+        }
+        self.glide_frames -= 1;
+        self.frequency = if self.glide_frames == 0 {
+            self.target_frequency
+        } else {
+            self.frequency + self.glide_step
+        };
+        true
+    }
+
     fn sample_waveguide(
         &mut self,
         guide: &mut Waveguide,
@@ -187,6 +208,9 @@ impl Voice {
         performance: &BowPerformance,
     ) -> [f32; 2] {
         let inverse_rate = rate.recip();
+        // Retune the delay taps in the existing waveguide. The reflected
+        // waves and bow junction keep their state throughout the glide.
+        self.advance_glide();
         self.age += inverse_rate;
         let driving = self.gate != Gate::Released;
         if driving {
@@ -202,11 +226,18 @@ impl Voice {
         let frequency = self.frequency * performance.tuning_ratio * modulation;
         let acceleration = 1.0 + (self.age * 75.0).min(1.0) * (1.0 + performance.bite) * 3.0;
         let bow_velocity = if driving {
-            (0.72 * speed) * (1.0 - acceleration.recip()) * (0.85 + 0.30 * self.impact)
+            (0.72 * speed)
+                * (1.0 - acceleration.recip())
+                * (0.85 + 0.30 * self.impact)
+                * (1.08 - 0.16 * performance.travel)
         } else {
             0.0
         };
-        let pressure = if driving { performance.pressure } else { 0.0 };
+        let pressure = if driving {
+            (performance.pressure * (1.16 - 0.32 * performance.travel)).min(1.0)
+        } else {
+            0.0
+        };
         let signal = guide.sample(
             rate / frequency,
             contact,
@@ -215,8 +246,11 @@ impl Voice {
             brightness,
             inverse_rate,
         );
-        let out = signal * self.level * 1.35;
-        [out, out]
+        let out = signal * self.level * 1.10;
+        // Keep each register in a stable stereo position while the note glides.
+        let pitch_position = (self.frequency - 330.0) / (self.frequency + 330.0);
+        let pan = pitch_position * 0.36 * performance.spread;
+        [out * (1.0 - pan), out * (1.0 + pan)]
     }
 
     fn active(&self) -> bool {
@@ -235,13 +269,7 @@ impl Voice {
         self.age += inverse_rate;
         let pizzicato = self.articulation == Articulation::Pizzicato;
         let spiccato = self.articulation == Articulation::Spiccato;
-        if self.glide_frames > 0 {
-            self.glide_frames -= 1;
-            self.frequency = if self.glide_frames == 0 {
-                self.target_frequency
-            } else {
-                self.frequency + self.glide_step
-            };
+        if self.advance_glide() {
             self.update_harmonics(inverse_rate.recip());
         }
         if self.gate == Gate::Released {
@@ -380,41 +408,6 @@ fn smoothing(rate: f32, seconds: f32) -> f32 {
     1.0 - (-1.0 / (rate * seconds)).exp()
 }
 
-struct Delay {
-    samples: Vec<f32>,
-    index: usize,
-    filtered: f32,
-}
-
-impl Delay {
-    fn new(rate: f32, seconds: f32) -> Self {
-        Self {
-            samples: vec![0.0; (rate * seconds).round() as usize],
-            index: 0,
-            filtered: 0.0,
-        }
-    }
-
-    fn tap(&mut self, damping: f32) -> f32 {
-        self.filtered += (self.samples[self.index] - self.filtered) * damping;
-        self.filtered
-    }
-
-    fn push(&mut self, sample: f32) {
-        self.samples[self.index] = sample;
-        self.index += 1;
-        if self.index == self.samples.len() {
-            self.index = 0;
-        }
-    }
-
-    fn clear(&mut self) {
-        self.samples.fill(0.0);
-        self.filtered = 0.0;
-        self.index = 0;
-    }
-}
-
 pub struct StringsDSP {
     voices: [Voice; VOICES],
     waveguides: [Waveguide; VOICES],
@@ -437,9 +430,9 @@ pub struct StringsDSP {
     expression_target: f32,
     control_smoothing: f32,
     fast_release: f32,
-    room_damping: f32,
-    room: [Delay; 4],
+    room: Room,
     body: BodyResonance,
+    low_pass: LowPass,
     performance: [f32; PERFORMANCE_DEFAULTS.len()],
     performance_targets: [f32; PERFORMANCE_DEFAULTS.len()],
     strike: u32,
@@ -460,7 +453,7 @@ impl StringsDSP {
                 let length = ((rate / minimum_pitch).ceil() as usize + 2).next_power_of_two();
                 std::array::from_fn(|_| Waveguide::new(length))
             },
-            waveguide_enabled: false,
+            waveguide_enabled: true,
             rate,
             sustain: false,
             legato: false,
@@ -482,9 +475,9 @@ impl StringsDSP {
             expression_target: 1.0,
             control_smoothing: smoothing(rate, 0.018),
             fast_release: 1.0 - smoothing(rate, 0.009),
-            room_damping: smoothing(rate, 0.00013),
-            room: [0.0271, 0.0337, 0.0419, 0.0533].map(|seconds| Delay::new(rate, seconds)),
+            room: Room::new(rate),
             body: BodyResonance::new(rate),
+            low_pass: LowPass::new(rate),
             performance: PERFORMANCE_DEFAULTS,
             performance_targets: PERFORMANCE_DEFAULTS,
             strike: 0,
@@ -551,8 +544,7 @@ impl StringsDSP {
         let seed = self.strike.wrapping_mul(0x9e37_79b9) ^ note.wrapping_mul(0x85eb_ca6b);
         let variation = ((seed >> 16) as f32 / 32767.5) - 1.0;
         self.voices[slot] = Voice::new(note, velocity.min(1.0), articulation, self.rate, variation);
-        self.waveguides[slot]
-            .start(self.waveguide_enabled && articulation == Articulation::Bowed && !is_legato);
+        self.waveguides[slot].start(self.waveguide_enabled && articulation == Articulation::Bowed);
     }
 
     fn remove_legato_key(&mut self, note: u32) {
@@ -622,10 +614,9 @@ impl StringsDSP {
         self.legato_count = 0;
         self.expression_target = 1.0;
         self.voices.fill(Voice::SILENT);
-        for delay in &mut self.room {
-            delay.clear();
-        }
+        self.room.clear();
         self.body.clear();
+        self.low_pass.clear();
     }
 
     fn render_frame(&mut self) -> [f32; 2] {
@@ -706,391 +697,16 @@ impl StringsDSP {
             }
         }
 
-        let [a, b, c, d] = self
-            .room
-            .each_mut()
-            .map(|delay| delay.tap(self.room_damping));
         for (direct, body) in mix.iter_mut().zip(self.body.render(body_inputs)) {
             *direct += body * body_mix;
         }
-        let [left, right] = mix;
-        self.room[0].push(left + (a + b + c + d) * 0.34);
-        self.room[1].push(right + (a - b + c - d) * 0.34);
-        self.room[2].push(left + (a + b - c - d) * 0.34);
-        self.room[3].push(right + (a - b - c + d) * 0.34);
-        let wet = self.reverb * 0.26;
-        let limit = |sample: f32| sample / (1.0 + 0.65 * sample.abs());
-        [
-            limit(left + (a + d) * wet) * volume,
-            limit(right + (b + c) * wet) * volume,
-        ]
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn strings_dsp_create(rate: f64) -> *mut StringsDSP {
-    Box::into_raw(Box::new(StringsDSP::new(rate)))
-}
-
-// The Swift owner keeps one live, exclusively accessed handle per render callback.
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_destroy(dsp: *mut StringsDSP) {
-    drop(Box::from_raw(dsp));
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_note_on(
-    dsp: *mut StringsDSP,
-    note: u32,
-    velocity: f32,
-    pizzicato: bool,
-) {
-    (*dsp).note_on(note, velocity, pizzicato);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_note_off(dsp: *mut StringsDSP, note: u32) {
-    (*dsp).note_off(note);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_sustain(dsp: *mut StringsDSP, amount: f32) {
-    (*dsp).sustain(amount);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_all_off(dsp: *mut StringsDSP) {
-    (*dsp).all_off();
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_set_brightness(dsp: *mut StringsDSP, amount: f32) {
-    (*dsp).brightness_target = amount.clamp(0.0, 1.0);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_set_legato(dsp: *mut StringsDSP, enabled: bool) {
-    (*dsp).set_legato(enabled);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_set_spiccato(dsp: *mut StringsDSP, enabled: bool) {
-    (*dsp).set_spiccato(enabled);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_set_waveguide(dsp: *mut StringsDSP, enabled: bool) {
-    (*dsp).waveguide_enabled = enabled;
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_set_bow_position(dsp: *mut StringsDSP, position: f32) {
-    if position.is_finite() {
-        (*dsp).bow_target = position.clamp(0.0, 1.0);
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_set_reverb(dsp: *mut StringsDSP, amount: f32) {
-    (*dsp).reverb_target = amount.clamp(0.0, 1.0);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_set_expression(dsp: *mut StringsDSP, amount: f32) {
-    (*dsp).expression_target = amount.clamp(0.0, 1.0);
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_set_performance(dsp: *mut StringsDSP, index: u32, value: f32) {
-    if value.is_finite() {
-        if let Some(target) = (*dsp).performance_targets.get_mut(index as usize) {
-            *target = value.clamp(0.0, 1.0);
-        }
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn strings_dsp_render(
-    dsp: *mut StringsDSP,
-    left: *mut f32,
-    right: *mut f32,
-    frames: u32,
-) {
-    let dsp = &mut *dsp;
-    for frame in 0..frames as usize {
-        let [l, r] = dsp.render_frame();
-        left.add(frame).write(l);
-        right.add(frame).write(r);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn legato_retunes_the_live_voice_and_returns_to_the_previous_key() {
-        let mut dsp = StringsDSP::new(48_000.0);
-        dsp.set_legato(true);
-        dsp.note_on(60, 0.75, false);
-        for _ in 0..4800 {
-            dsp.render_frame();
-        }
-        let slot = dsp.legato_voice.unwrap();
-        let original = dsp.voices[slot];
-        dsp.note_on(64, 0.75, false);
-        let voice = dsp.voices[slot];
-        assert_eq!(dsp.voices.iter().filter(|v| v.active()).count(), 1);
-        assert_eq!(voice.age, original.age);
-        assert_eq!(voice.phase, original.phase);
-        assert_eq!(voice.level, original.level);
-        assert_eq!(voice.frequency, original.frequency);
-        for _ in 0..768 {
-            dsp.render_frame();
-        }
-        assert_eq!(dsp.voices[slot].frequency, note_frequency(64));
-
-        dsp.note_off(64);
-        assert_eq!(dsp.voices[slot].note, 60);
-        assert!(dsp.voices[slot].gate == Gate::Held);
-        dsp.note_off(60);
-        assert!(dsp.legato_voice.is_none());
-        dsp.note_on(67, 0.7, false);
-        let fresh = dsp.voices[dsp.legato_voice.unwrap()];
-        assert_eq!(fresh.age, 0.0);
-    }
-
-    #[test]
-    fn legato_harmonics_follow_instantaneous_pitch_even_when_redirected() {
-        let rate = 48_000.0;
-        let mut dsp = StringsDSP::new(f64::from(rate));
-        dsp.set_legato(true);
-        dsp.note_on(48, 0.8, false);
-        for _ in 0..4800 {
-            dsp.render_frame();
-        }
-        let slot = dsp.legato_voice.unwrap();
-        let start = dsp.voices[slot];
-        dsp.note_on(79, 0.65, false);
-        assert_eq!(dsp.voices[slot].weights, start.weights);
-        for _ in 0..384 {
-            dsp.render_frame();
-        }
-        let midpoint = dsp.voices[slot];
-        assert_ne!(midpoint.weights[4], start.weights[4]);
-        assert!(midpoint.age > start.age && midpoint.level >= start.level);
-        let expected = Voice::new(79, 0.8, Articulation::Bowed, rate, 0.0);
-        assert_ne!(midpoint.weights[4], expected.weights[4]);
-
-        dsp.note_on(60, 0.7, false);
-        assert_eq!(dsp.voices[slot].weights, midpoint.weights);
-        assert_eq!(dsp.voices[slot].phase, midpoint.phase);
-        assert_eq!(dsp.voices[slot].level, midpoint.level);
-        for _ in 0..768 {
-            dsp.render_frame();
-        }
-        let expected = Voice::new(60, 0.8, Articulation::Bowed, rate, 0.0);
-        assert_eq!(dsp.voices[slot].weights, expected.weights);
-        assert_eq!(dsp.voices.iter().filter(|voice| voice.active()).count(), 1);
-    }
-
-    #[test]
-    fn a_partial_fades_before_crossing_the_band_limit() {
-        let rate = 44_100.0;
-        let mut voice = Voice::new(96, 0.8, Articulation::Bowed, rate, 0.0);
-        voice.frequency = 0.4599 * rate / 4.0;
-        voice.update_harmonics(rate);
-        assert_eq!(voice.partials, 4);
-        assert!(voice.last_partial_gain < 0.0001);
-
-        voice.frequency = 0.4601 * rate / 4.0;
-        voice.update_harmonics(rate);
-        assert_eq!(voice.partials, 3);
-        assert_eq!(voice.last_partial_gain, 1.0);
-    }
-
-    #[test]
-    fn legato_requires_overlap_and_pizzicato_keeps_independent_voices() {
-        let mut dsp = StringsDSP::new(48_000.0);
-        dsp.set_legato(true);
-        dsp.sustain(1.0);
-        dsp.note_on(60, 0.7, false);
-        dsp.note_off(60);
-        dsp.note_on(64, 0.7, false);
-        assert_eq!(dsp.voices.iter().filter(|v| v.active()).count(), 2);
-        dsp.note_on(67, 0.7, true);
-        dsp.note_on(69, 0.7, true);
-        assert_eq!(dsp.voices.iter().filter(|v| v.active()).count(), 4);
-        dsp.all_off();
-        assert!(dsp.legato_voice.is_none());
-        assert_eq!(dsp.legato_count, 0);
-    }
-
-    #[test]
-    fn spiccato_velocity_changes_attack_and_duration_while_the_key_is_held() {
-        for rate in [44_100, 48_000, 96_000] {
-            let measure = |velocity| {
-                let mut dsp = StringsDSP::new(f64::from(rate));
-                dsp.set_legato(true);
-                dsp.set_spiccato(true);
-                dsp.reverb = 0.0;
-                dsp.reverb_target = 0.0;
-                dsp.note_on(62, velocity, false);
-                assert!(dsp.legato_voice.is_none());
-                let peaks: [f32; 60] = std::array::from_fn(|_| {
-                    (0..rate / 200)
-                        .map(|_| dsp.render_frame()[0].abs())
-                        .fold(0.0, f32::max)
-                });
-                assert!(dsp.voices.iter().all(|voice| !voice.active()));
-                let attack = peaks[..6].iter().copied().fold(0.0, f32::max);
-                let duration = peaks
-                    .iter()
-                    .rposition(|peak| *peak > attack * 0.05)
-                    .unwrap();
-                (attack, duration)
-            };
-            let (soft_attack, soft_duration) = measure(0.25);
-            let (strong_attack, strong_duration) = measure(0.9);
-            assert!(soft_attack > 0.01 && strong_attack > 1.8 * soft_attack);
-            assert!(strong_duration > soft_duration + 4);
-        }
-    }
-
-    #[test]
-    fn releasing_a_spiccato_note_without_sustain_cuts_it_short() {
-        let mut dsp = StringsDSP::new(48_000.0);
-        dsp.set_spiccato(true);
-        dsp.note_on(62, 0.95, false);
-        for _ in 0..480 {
-            dsp.render_frame();
-        }
-        dsp.note_off(62);
-        assert!(dsp.voices[0].gate == Gate::Released);
-        for _ in 0..4800 {
-            dsp.render_frame();
-        }
-        assert!(!dsp.voices[0].active());
-    }
-
-    #[test]
-    fn waveguide_responds_to_pressure_speed_and_contact() {
-        let render = |pressure, speed, contact| {
-            let mut dsp = StringsDSP::new(48_000.0);
-            dsp.waveguide_enabled = true;
-            dsp.performance[4] = pressure;
-            dsp.performance_targets[4] = pressure;
-            dsp.performance[10] = speed;
-            dsp.performance_targets[10] = speed;
-            dsp.bow_position = contact;
-            dsp.bow_target = contact;
-            dsp.note_on(62, 0.8, false);
-            (0..12_000)
-                .map(|_| dsp.render_frame()[0])
-                .collect::<Vec<_>>()
+        let [left, right] = self.room.render(self.low_pass.render(mix), self.reverb);
+        let limit = |sample: f32| {
+            let shaped = sample / (1.0 + 0.65 * sample.abs());
+            // Preserve the normal mix curve and reserve headroom for loud chords.
+            let excess = (shaped.abs() - 0.90).max(0.0);
+            shaped.signum() * (shaped.abs().min(0.90) + excess / (1.0 + 10.0 * excess))
         };
-        let reference = render(0.5, 0.5, 0.75);
-        assert!(reference.iter().any(|x| x.abs() > 0.04));
-        for (pressure, speed, contact) in [(0.25, 0.5, 0.75), (0.5, 0.8, 0.75), (0.5, 0.5, 0.2)] {
-            let comparison = render(pressure, speed, contact);
-            let difference = reference
-                .iter()
-                .zip(comparison)
-                .map(|(a, b)| (a - b).abs())
-                .sum::<f32>();
-            assert!(difference > 1.0);
-        }
-        for silent in [render(0.0, 0.5, 0.75), render(0.5, 0.0, 0.75)] {
-            assert!(silent.into_iter().all(|sample| sample == 0.0));
-        }
-    }
-
-    #[test]
-    fn waveguide_switch_preserves_other_articulations() {
-        for (pizzicato, spiccato, legato) in [
-            (true, false, false),
-            (false, true, false),
-            (false, false, true),
-        ] {
-            let make = |enabled| {
-                let mut dsp = StringsDSP::new(48_000.0);
-                dsp.waveguide_enabled = enabled;
-                dsp.set_spiccato(spiccato);
-                dsp.set_legato(legato);
-                dsp.note_on(60, 0.8, pizzicato);
-                dsp
-            };
-            let mut legacy = make(false);
-            let mut experimental = make(true);
-            for _ in 0..4800 {
-                assert_eq!(experimental.render_frame(), legacy.render_frame());
-            }
-        }
-    }
-
-    #[test]
-    fn waveguide_handles_polyphony_and_clears_after_stop() {
-        for rate in [44_100.0, 48_000.0, 96_000.0] {
-            let mut dsp = StringsDSP::new(rate);
-            dsp.waveguide_enabled = true;
-            for note in (0..16).chain(112..128) {
-                dsp.note_on(note, 0.8, false);
-            }
-            assert_eq!(
-                dsp.waveguides.iter().filter(|guide| guide.active).count(),
-                VOICES
-            );
-            for _ in 0..4096 {
-                assert!(dsp.render_frame().into_iter().all(f32::is_finite));
-            }
-            dsp.all_off();
-            assert_eq!(dsp.render_frame(), [0.0, 0.0]);
-            dsp.note_on(62, 0.5, false);
-            assert_eq!(
-                dsp.waveguides[0].sample(160.0, 0.1, 0.0, 0.0, 0.5, (rate as f32).recip()),
-                0.0
-            );
-        }
-    }
-
-    #[test]
-    fn performance_controls_change_the_rendered_signal() {
-        for (index, default) in PERFORMANCE_DEFAULTS[..10].iter().enumerate() {
-            let render = |value| {
-                let mut dsp = StringsDSP::new(48_000.0);
-                dsp.set_legato(true);
-                unsafe { strings_dsp_set_performance(&mut dsp, index as u32, value) };
-                dsp.note_on(62, 0.8, false);
-                (0..24_000)
-                    .map(|frame| {
-                        if frame == 9_600 {
-                            dsp.note_on(65, 0.8, false);
-                        }
-                        dsp.render_frame()
-                    })
-                    .collect::<Vec<_>>()
-            };
-            let baseline = render(*default);
-            let adjusted = render(0.0);
-            let difference: f32 = baseline
-                .iter()
-                .zip(adjusted)
-                .map(|(a, b)| (a[0] - b[0]).abs() + (a[1] - b[1]).abs())
-                .sum();
-            assert!(
-                difference > 0.1,
-                "control index {index} did not change the output"
-            );
-        }
-    }
-
-    #[test]
-    fn moving_toward_the_bridge_emphasizes_upper_partials() {
-        let fingerboard = bow_response(0.0);
-        let bridge = bow_response(1.0);
-        let relative_upper_energy = |response: [f32; PARTIALS]| {
-            response[3..].iter().map(|gain| gain * gain).sum::<f32>() / response[0].powi(2)
-        };
-        assert!(relative_upper_energy(bridge) > 2.0 * relative_upper_energy(fingerboard));
+        [limit(left) * volume, limit(right) * volume]
     }
 }

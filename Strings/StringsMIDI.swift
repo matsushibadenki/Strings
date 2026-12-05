@@ -22,6 +22,7 @@ enum StringsMIDI {
     }
 
     init?(status: UInt8, first: UInt8, second: UInt8) {
+        guard first < 128, second < 128 else { return nil }
         let channel = Int(status & 0x0F)
         let note = Int(first)
         switch status & 0xF0 {

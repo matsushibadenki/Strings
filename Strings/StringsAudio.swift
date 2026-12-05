@@ -1,32 +1,40 @@
 import AVFoundation
 import Synchronization
 
+private enum NoteCommand {
+    case press(note: Int, velocity: Float, pizzicato: Bool)
+    case release(Int)
+    case sustain(Bool)
+    case expression(Float)
+    case allOff
+}
+
 /// Single producer (UI), single consumer (audio callback).
 private final class NoteQueue: @unchecked Sendable {
-    // The two low 7-bit fields hold the MIDI note and velocity percentage.
-    private static let pizzicatoFlag = 1 << 14
-    private static let midiFlag = 1 << 15
-    private let capacity = 256
-    private let commands = UnsafeMutablePointer<Int>.allocate(capacity: 256)
+    private static let capacity = 256
+    private let commands = UnsafeMutablePointer<NoteCommand>.allocate(capacity: capacity)
     private let read = Atomic<Int>(0)
     private let write = Atomic<Int>(0)
     private let reset = Atomic<Bool>(false)
 
-    deinit { commands.deallocate() }
+    init() {
+        commands.initialize(repeating: .allOff, count: Self.capacity)
+    }
 
-    func push(_ command: Int) {
+    deinit {
+        commands.deinitialize(count: Self.capacity)
+        commands.deallocate()
+    }
+
+    func push(_ command: NoteCommand) {
         let tail = write.load(ordering: .relaxed)
-        let next = (tail + 1) % capacity
+        let next = (tail + 1) % Self.capacity
         if next == read.load(ordering: .acquiring) {
             reset.store(true, ordering: .releasing)
             return
         }
         commands[tail] = command
         write.store(next, ordering: .releasing)
-    }
-
-    func noteOn(_ note: Int, velocity: Int, pizzicato: Bool, midi: Bool = false) {
-        push(note + velocity * 128 + (pizzicato ? Self.pizzicatoFlag : 0) + (midi ? Self.midiFlag : 0))
     }
 
     func drain(into model: StringsModel) {
@@ -38,18 +46,14 @@ private final class NoteQueue: @unchecked Sendable {
         }
         let tail = write.load(ordering: .acquiring)
         while head != tail {
-            let command = commands[head]
-            switch command {
-            case -1: model.releaseAll()
-            case -131 ... -4: model.setExpression(Float(-command - 4) / 127)
-            case -2, -3: model.sustain(command == -3 ? 1 : 0)
-            case 0..<128: model.noteOff(command)
-            default:
-                let velocity = (command / 128) % 128
-                let maximum: Float = command & Self.midiFlag == 0 ? 100 : 127
-                model.noteOn(command % 128, velocity: Float(velocity) / maximum, pizzicato: command & Self.pizzicatoFlag != 0)
+            switch commands[head] {
+            case let .press(note, velocity, pizzicato): model.noteOn(note, velocity: velocity, pizzicato: pizzicato)
+            case let .release(note): model.noteOff(note)
+            case let .sustain(down): model.sustain(down ? 1 : 0)
+            case let .expression(value): model.setExpression(value)
+            case .allOff: model.releaseAll()
             }
-            head = (head + 1) % capacity
+            head = (head + 1) % Self.capacity
         }
         read.store(head, ordering: .releasing)
     }
@@ -62,22 +66,15 @@ final class StringsAudio: ObservableObject {
     private var queue = NoteQueue()
     private var generation = 0
     private var starting = false
-    private var pedalCommand = -2
-    private var expressionCommand = -131
 
     func start() {
         guard !starting else { return }
         starting = true
         let request = generation
-        worker.start { [weak self] result in
+        worker.start(notes: queue) { [weak self] running in
             guard let self, self.generation == request else { return }
             self.starting = false
-            self.unavailable = result == nil
-            if let result, self.queue !== result {
-                self.queue = result
-                result.push(self.pedalCommand)
-                result.push(self.expressionCommand)
-            }
+            self.unavailable = !running
         }
     }
 
@@ -88,62 +85,39 @@ final class StringsAudio: ObservableObject {
         worker.stop()
     }
 
-    func noteOn(_ note: Int, velocity: Int, pizzicato: Bool) { queue.noteOn(note, velocity: velocity, pizzicato: pizzicato) }
-    func midiNoteOn(_ note: Int, velocity: Int, pizzicato: Bool) { queue.noteOn(note, velocity: velocity, pizzicato: pizzicato, midi: true) }
-    func noteOff(_ note: Int) { queue.push(note) }
-    func sustain(_ down: Bool) {
-        pedalCommand = down ? -3 : -2
-        queue.push(pedalCommand)
+    func noteOn(_ note: Int, velocity: Int, pizzicato: Bool) {
+        queue.push(.press(note: note, velocity: Float(velocity) / 100, pizzicato: pizzicato))
     }
 
-    func midiExpression(_ value: Int) {
-        expressionCommand = -4 - min(127, max(0, value))
-        queue.push(expressionCommand)
+    func midiNoteOn(_ note: Int, velocity: Int, pizzicato: Bool) {
+        queue.push(.press(note: note, velocity: Float(velocity) / 127, pizzicato: pizzicato))
     }
 
-    func releaseAll() {
-        pedalCommand = -2
-        expressionCommand = -131
-        queue.push(-1)
+    func noteOff(_ note: Int) { queue.push(.release(note)) }
+    func sustain(_ down: Bool) { queue.push(.sustain(down)) }
+    func midiExpression(_ value: Int) { queue.push(.expression(Float(min(127, max(0, value))) / 127)) }
+    func releaseAll() { queue.push(.allOff) }
+
+    func setBowing(_ articulation: BowArticulation) {
+        worker.bowing.store(articulation.rawValue, ordering: .relaxed)
     }
-    func setBowArticulation(legato: Bool, spiccato: Bool) {
-        worker.bowArticulation.store(spiccato ? 2 : (legato ? 1 : 0), ordering: .relaxed)
-    }
+
     func setPerformance(_ parameter: PerformanceParameter, value: Float) {
         worker.performance[parameter] = value
     }
-
-    func setWaveguide(_ enabled: Bool) { worker.waveguide.store(enabled, ordering: .relaxed) }
-
-    func setBowPosition(_ percent: Int) { worker.bowPosition.store(percent, ordering: .relaxed) }
-    func setReverb(_ percent: Int) { worker.setReverb(percent) }
-    func setBrightness(_ percent: Int) { worker.setBrightness(percent) }
 }
 
 /// Serializes engine and session lifecycle work away from the UI and render threads.
 private final class AudioEngineWorker: @unchecked Sendable {
     private let lifecycle = DispatchQueue(label: "com.local.BowedStrings.audio", qos: .userInitiated)
     private var engine: AVAudioEngine?
-    private var notes: NoteQueue?
     let performance = PerformanceSettings()
-    let waveguide = Atomic<Bool>(false)
-    let bowArticulation = Atomic<Int>(0)
-    let bowPosition = Atomic<Int>(75)
-    private let reverb = Atomic<Int>(30)
-    private let body = Atomic<Int>(45)
+    let bowing = Atomic<Int>(BowArticulation.sustained.rawValue)
 
-    func setBrightness(_ percent: Int) {
-        body.store(percent, ordering: .relaxed)
-    }
-
-    func setReverb(_ percent: Int) {
-        reverb.store(percent, ordering: .relaxed)
-    }
-
-    func start(completion: @escaping @MainActor @Sendable (NoteQueue?) -> Void) {
+    func start(notes: NoteQueue, completion: @escaping @MainActor @Sendable (Bool) -> Void) {
         lifecycle.async {
-            let result = try? self.startEngine()
-            DispatchQueue.main.async { completion(result) }
+            let running = (try? self.startEngine(notes: notes)) != nil
+            DispatchQueue.main.async { completion(running) }
         }
     }
 
@@ -151,17 +125,15 @@ private final class AudioEngineWorker: @unchecked Sendable {
         lifecycle.async {
             self.engine?.stop()
             self.engine = nil
-            self.notes = nil
             #if os(iOS)
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             #endif
         }
     }
 
-    private func startEngine() throws -> NoteQueue? {
-        if engine?.isRunning == true { return notes }
+    private func startEngine(notes: NoteQueue) throws {
+        if engine?.isRunning == true { return }
         engine = nil
-        notes = nil
         let newEngine = AVAudioEngine()
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
@@ -173,9 +145,8 @@ private final class AudioEngineWorker: @unchecked Sendable {
         let deviceRate = newEngine.outputNode.outputFormat(forBus: 0).sampleRate
         #endif
         guard let format = AVAudioFormat(standardFormatWithSampleRate: min(48_000, max(44_100, deviceRate)), channels: 2) else {
-            return nil
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FormatNotSupported))
         }
-        let newQueue = NoteQueue()
         let model = StringsModel(sampleRate: format.sampleRate)
         let source = AVAudioSourceNode(format: format) { [weak self] _, _, count, data in
             let buffers = UnsafeMutableAudioBufferListPointer(data)
@@ -185,16 +156,10 @@ private final class AudioEngineWorker: @unchecked Sendable {
                 return kAudio_ParamError
             }
             if let self {
-                self.performance.apply(to: model)
-                let articulation = self.bowArticulation.load(ordering: .relaxed)
-                model.setLegato(articulation == 1)
-                model.setSpiccato(articulation == 2)
-                model.setWaveguide(self.waveguide.load(ordering: .relaxed))
-                model.setBowPosition(Float(self.bowPosition.load(ordering: .relaxed)) / 100)
-                model.setReverb(Float(self.reverb.load(ordering: .relaxed)) / 100)
-                model.setBrightness(Float(self.body.load(ordering: .relaxed)) / 100)
+                let articulation = BowArticulation(rawValue: self.bowing.load(ordering: .relaxed))
+                self.performance.apply(to: model, bowing: articulation)
             }
-            newQueue.drain(into: model)
+            notes.drain(into: model)
             model.render(left, right, frames: count)
             return noErr
         }
@@ -202,7 +167,5 @@ private final class AudioEngineWorker: @unchecked Sendable {
         newEngine.connect(source, to: newEngine.mainMixerNode, format: format)
         try newEngine.start()
         engine = newEngine
-        notes = newQueue
-        return newQueue
     }
 }
