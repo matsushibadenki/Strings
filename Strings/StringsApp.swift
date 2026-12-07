@@ -7,7 +7,7 @@ struct StringsApp: App {
         #if os(macOS)
         Window("", id: "instrument") {
             StringsView()
-                .frame(minWidth: 790)
+                .frame(minWidth: 820)
         }
         .defaultSize(width: 900, height: 310)
         .windowResizability(.contentSize)
@@ -25,6 +25,8 @@ struct StringsView: View {
     @Environment(\.appearsActive) private var windowIsActive
     #endif
     @State private var midi = MIDIInput()
+    @State private var demoTask: Task<Void, Never>?
+    @State private var demoNotes: Set<Int> = []
     @State private var midiKeys: Set<MIDIKey> = []
     @State private var midiSustainSources: Set<MIDIEndpointRef> = []
     @State private var midiExpressionSource: MIDIEndpointRef?
@@ -37,8 +39,6 @@ struct StringsView: View {
     @State private var keyboardGeneration = 0
     @State private var accessibilityNotes: [Int: UUID] = [:]
     @State private var info = false
-    @State private var showSound = false
-    @State private var soundSection = SoundSection.bow
     @State private var performanceValues = Dictionary(uniqueKeysWithValues: PerformanceParameter.allCases.filter { !$0.isSwitch || $0 == .filterEnabled || $0 == .filterSlope12 }.map { control in
         let saved = UserDefaults.standard.object(forKey: control.preferencesKey) as? NSNumber
         return (control, control.clamped(saved?.floatValue ?? control.defaultValue))
@@ -58,12 +58,7 @@ struct StringsView: View {
             #if os(macOS)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 6) {
-                    instrumentKnobs
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
-                        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-                    instrumentSwitches
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
-                        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                    instrumentPanels
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 keyboard(.full, labels: true, miniature: true)
@@ -77,20 +72,17 @@ struct StringsView: View {
             GeometryReader { proxy in
                 let wide = proxy.size.width >= 580
                 let compact = proxy.size.height < 450
-                VStack(spacing: compact ? 12 : 24) {
-                    HStack {
-                        Spacer()
-                        utilityControls
-                    }
+                VStack(alignment: .leading, spacing: 8) {
+                    mobileKnobs
                     audioRetry
                     controls
                     keyboard(KeyboardLayout(octave: octave, whiteCount: wide ? 14 : 7), labels: !compact)
-                        .frame(maxHeight: 460)
+                        .frame(height: min(270, max(compact ? 106 : 120, proxy.size.height * 0.29)))
                         .id(KeyWindow(octave: octave, wide: wide, generation: keyboardGeneration))
                 }
-                .frame(maxHeight: .infinity)
+                .frame(maxHeight: .infinity, alignment: .top)
                 .padding(.horizontal, 16)
-                .padding(.vertical, compact ? 8 : 26)
+                .padding(.vertical, 8)
                 .onChange(of: wide, initial: true) { _, newValue in
                     releaseKeys()
                     visibleNotes = newValue ? 14 : 7
@@ -134,13 +126,17 @@ struct StringsView: View {
         }
         #if os(macOS)
         .onChange(of: windowIsActive) { _, active in
-            if !active { releaseKeys() }
+            if !active {
+                stopDemo()
+                releaseKeys()
+            }
         }
         #endif
         .onChange(of: phase) { _, value in
             if value == .active {
                 if playsAudio { audio.start() }
             } else {
+                stopDemo()
                 releaseKeys()
                 #if os(iOS)
                 if value == .background {
@@ -180,19 +176,29 @@ struct StringsView: View {
                        set: { setting.wrappedValue = $0 ? 1 : 0 })
     }
 
-    private var filterSlopePicker: some View {
-        Picker("Filter slope", selection: performanceSwitch(.filterSlope12)) {
-            Text("12 dB/oct").tag(true)
-            Text("24 dB/oct").tag(false)
+    private var filterSlopeSwitch: some View {
+        let slope = performanceSwitch(.filterSlope12)
+        let value: LocalizedStringKey = slope.wrappedValue ? "12 dB/oct" : "24 dB/oct"
+        return Toggle(isOn: slope) {
+            HardwareSwitchFace(width: 92) {
+                Text(value)
+                    .font(.caption.monospacedDigit().weight(.bold))
+            }
         }
-        #if os(macOS)
-        .pickerStyle(.menu)
-        .fixedSize()
-        #else
-        .pickerStyle(.segmented)
-        #endif
-        .labelsHidden()
+        .toggleStyle(.button)
+        .buttonStyle(InstrumentButtonStyle())
         .accessibilityLabel(Text("Filter slope"))
+        .accessibilityValue(Text(value))
+        .help(Text("Filter slope"))
+    }
+
+    private var filterSwitch: some View {
+        pedalToggle("line.diagonal", label: "Low-pass filter", isOn: performanceSwitch(.filterEnabled))
+    }
+
+    private var waveguideSwitch: some View {
+        pedalToggle("waveform", label: "Waveguide", isOn: $waveguide)
+            .help(Text("Waveguide for sustained bowing and legato, starting with the next bow stroke."))
     }
 
     // The control travels in equal ratios while the saved and AU values are in Hz.
@@ -216,7 +222,7 @@ struct StringsView: View {
     }
 
     private var pressedNotes: Set<Int> {
-        touches.union(accessibilityNotes.keys).union(midiKeys.map(\.note))
+        touches.union(accessibilityNotes.keys).union(midiKeys.map(\.note)).union(demoNotes)
     }
 
     private func keyboard(_ layout: KeyboardLayout, labels: Bool, miniature: Bool = false) -> some View {
@@ -230,82 +236,175 @@ struct StringsView: View {
         )
     }
 
+    private func panel<Content: View>(_ title: LocalizedStringKey,
+                                       @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(SynthControlFinish.legend)
+                .foregroundStyle(SynthControlFinish.ink)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        #if os(iOS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #endif
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        #if os(macOS)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        #endif
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(.white.opacity(0.2), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
     #if os(iOS)
-    private var utilityControls: some View {
-        HStack(spacing: 0) {
-            pedalToggle("waveform.path", label: "Sustain pedal", isOn: sustainToggle)
-            iconButton("slider.horizontal.3", label: "Sound controls") {
-                withAnimation(InstrumentMotion.panel.animation(reduced: reduceMotion)) { showSound.toggle() }
+    private var mobileKnobs: some View {
+        ViewThatFits(in: .vertical) {
+            mobilePanels.fixedSize(horizontal: false, vertical: true)
+            ScrollView { mobilePanels }
+        }
+    }
+
+    private var mobilePanels: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            panel("Body and space") {
+                mobileGrid {
+                    bodyKnobs
+                    outputKnobs
+                }
             }
-            .popover(isPresented: $showSound) {
-                soundControls
-                    .presentationCompactAdaptation(.sheet)
+            panel("Bow and expression") {
+                mobileGrid {
+                    articulationKnobs
+                    bowKnobs
+                    waveguideSwitch
+                }
             }
-            iconButton("info.circle", label: "Playing Strings", help: playingHelp) { info = true }
+            filterPanel
+        }
+    }
+
+    private func mobileGrid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: RotaryKnob.cellWidth), spacing: 3, alignment: .leading)],
+                  spacing: 4, content: content)
+    }
+    #else
+    @ViewBuilder
+    private var instrumentPanels: some View {
+        panel("Body and space") {
+            HStack(spacing: 3) { bodyKnobs }
+            HStack(spacing: 3) { outputKnobs }
+        }
+        panel("Bow and expression") {
+            HStack(spacing: 3) { articulationKnobs }
+            HStack(spacing: 3) { bowKnobs }
+        }
+        filterPanel
+        panel("Performance") {
+            HStack(spacing: 3) {
+                sustainSwitch
+                pizzicatoSwitch
+            }
+            HStack(spacing: 3) {
+                waveguideSwitch
+                iconButton("stop.circle", label: "Stop all sound", action: stopAllSound)
+                    .keyboardShortcut(.escape, modifiers: [])
+            }
+            HStack(spacing: 3) {
+                if audio.unavailable {
+                    iconButton("speaker.slash", label: "Retry audio") { audio.start() }
+                } else {
+                    demoButton
+                }
+                infoButton
+            }
         }
     }
     #endif
 
-    #if os(macOS)
-    private var instrumentSwitches: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                pedalToggle("waveform.path", label: "Sustain pedal", isOn: sustainToggle)
-                pedalToggle("hand.tap", label: "Pizzicato", isOn: $pizzicato)
-                iconButton("stop.circle", label: "Stop all sound", action: stopAllSound)
-                    .keyboardShortcut(.escape, modifiers: [])
+    private var filterPanel: some View {
+        panel("Filter") {
+            #if os(macOS)
+            HStack(spacing: 3) { filterKnobs }
+            HStack(spacing: 3) {
+                filterSwitch
+                filterSlopeSwitch
             }
-            HStack(spacing: 4) {
-                pedalToggle("line.diagonal", label: "Low-pass filter", isOn: performanceSwitch(.filterEnabled))
-                filterSlopePicker
-            }
-            HStack(spacing: 4) {
-                pedalToggle("waveform", label: "Waveguide", isOn: $waveguide)
-                    .help(Text("Waveguide for sustained bowing and legato, starting with the next bow stroke."))
-                iconButton("info.circle", label: "Playing Strings", help: playingHelp) { info = true }
-                if audio.unavailable {
-                    iconButton("speaker.slash", label: "Retry audio") { audio.start() }
+            #else
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 3) {
+                    filterKnobs
+                    filterSwitch
+                    filterSlopeSwitch
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 3) { filterKnobs }
+                    HStack(spacing: 3) {
+                        filterSwitch
+                        filterSlopeSwitch
+                    }
                 }
             }
+            #endif
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .fixedSize(horizontal: true, vertical: false)
     }
 
-    private var instrumentKnobs: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                performanceKnob("Volume", parameter: .volume)
-                    .padding(.trailing, 6)
-                performanceKnob("Body", parameter: .body)
-                performanceKnob("Width", parameter: .ensemble)
-                performanceKnob("Brightness", parameter: .brightness)
-                performanceKnob("Reverb", parameter: .roomReverb)
-                bowingKnob
-                    .padding(.leading, 6)
-                RotaryKnob(title: "Velocity", label: "Velocity", value: $velocity,
-                           defaultValue: 60, range: 5...100)
-                performanceKnob("Tuning", parameter: .tuning)
-                RotaryKnob(title: "Cutoff", label: "Filter cutoff", value: cutoffControl,
-                           defaultValue: cutoffPosition(Double(PerformanceParameter.filterCutoff.defaultValue)),
-                           step: 0.1, readoutOverride: cutoffReadout)
-            }
-            HStack(spacing: 4) {
-                performanceKnob("Expr.", parameter: .expression)
-                performanceKnob("Vibrato", parameter: .vibrato)
-                performanceKnob("Bite", parameter: .bowBite)
-                performanceKnob("Pressure", parameter: .bowPressure)
-                performanceKnob("Transition", parameter: .legatoTransition)
-                performanceKnob("Contact", parameter: .bowPosition, label: "Bow position (fingerboard to bridge)")
-                performanceKnob("Bow stroke", parameter: .bowTravel)
-                performanceKnob("Bow speed", parameter: .bowSpeed)
-                    .disabled(!waveguide || bowArticulation.wrappedValue == .spiccato)
-                performanceKnob("Res.", parameter: .filterResonance)
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
+    @ViewBuilder
+    private var bodyKnobs: some View {
+        performanceKnob("Volume", parameter: .volume)
+        performanceKnob("Body", parameter: .body)
+        performanceKnob("Width", parameter: .ensemble)
+    }
+
+    @ViewBuilder
+    private var outputKnobs: some View {
+        performanceKnob("Brightness", parameter: .brightness)
+        performanceKnob("Reverb", parameter: .roomReverb)
+        performanceKnob("Tuning", parameter: .tuning)
+    }
+
+    @ViewBuilder
+    private var articulationKnobs: some View {
+        bowingKnob
+        RotaryKnob(title: "Velocity", label: "Velocity", value: $velocity,
+                   defaultValue: 60, range: 5...100)
+        performanceKnob("Expr.", parameter: .expression)
+        performanceKnob("Vibrato", parameter: .vibrato)
+        performanceKnob("Transition", parameter: .legatoTransition)
+    }
+
+    @ViewBuilder
+    private var bowKnobs: some View {
+        performanceKnob("Bite", parameter: .bowBite)
+        performanceKnob("Pressure", parameter: .bowPressure)
+        performanceKnob("Contact", parameter: .bowPosition, label: "Bow position (fingerboard to bridge)")
+        performanceKnob("Bow stroke", parameter: .bowTravel)
+        performanceKnob("Bow speed", parameter: .bowSpeed)
+            .disabled(!waveguide || bowArticulation.wrappedValue == .spiccato)
+    }
+
+    @ViewBuilder
+    private var filterKnobs: some View {
+        RotaryKnob(title: "Cutoff", label: "Filter cutoff", value: cutoffControl,
+                   defaultValue: cutoffPosition(Double(PerformanceParameter.filterCutoff.defaultValue)),
+                   step: 0.1, readoutOverride: cutoffReadout)
+        performanceKnob("Res.", parameter: .filterResonance)
+    }
+
+    private var sustainSwitch: some View {
+        pedalToggle("waveform.path", label: "Sustain pedal", isOn: sustainToggle)
+    }
+
+    private var pizzicatoSwitch: some View {
+        pedalToggle("hand.tap", label: "Pizzicato", isOn: $pizzicato)
+    }
+
+    private var infoButton: some View {
+        iconButton("info.circle", label: "Playing Strings", help: playingHelp) { info = true }
     }
 
     private var bowingKnob: some View {
@@ -331,7 +430,6 @@ struct StringsView: View {
                           range: Double(parameter.range.lowerBound)...Double(parameter.range.upperBound),
                           step: tuning ? 0.1 : 1, adjustmentStep: tuning ? 0.1 : 2, showsHertz: tuning)
     }
-    #endif
 
     private var bowArticulation: Binding<BowArticulation> {
         Binding(
@@ -346,89 +444,6 @@ struct StringsView: View {
         )
     }
 
-    #if os(iOS)
-    private var soundControls: some View {
-        VStack(spacing: 12) {
-            Picker("Sound controls", selection: $soundSection.animation(InstrumentMotion.panel.animation(reduced: reduceMotion))) {
-                Text("Bow and expression").tag(SoundSection.bow)
-                Text("Body and space").tag(SoundSection.space)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            ZStack {
-                soundSectionPage(.bow) {
-                    bowControls
-                }
-                soundSectionPage(.space) {
-                    performanceSlider(.body)
-                    performanceSlider(.ensemble)
-                    performanceSlider(.brightness)
-                    Toggle("Low-pass filter", isOn: performanceSwitch(.filterEnabled))
-                    filterSlopePicker
-                    soundSlider("Filter cutoff", amount: cutoffControl, range: 0...100,
-                                step: 0.1, display: cutoffReadout)
-                    performanceSlider(.filterResonance)
-                    performanceSlider(.roomReverb)
-                    performanceSlider(.volume)
-                    performanceSlider(.tuning)
-                }
-            }
-            .frame(maxHeight: 400)
-        }
-        .padding(16)
-        .frame(maxWidth: 380)
-        .presentationDragIndicator(.visible)
-    }
-
-    private func soundSectionPage<Content: View>(_ section: SoundSection,
-                                                  @ViewBuilder content: () -> Content) -> some View {
-        let selected = soundSection == section
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 12, content: content)
-                .padding(.vertical, 2)
-        }
-        .opacity(selected ? 1 : 0)
-        .allowsHitTesting(selected)
-        .accessibilityHidden(!selected)
-        .zIndex(selected ? 1 : 0)
-    }
-
-    @ViewBuilder
-    private var bowControls: some View {
-        Picker("Bowing", selection: bowArticulation) {
-            ForEach(BowArticulation.allCases, id: \.self) { option in
-                Text(option.label).tag(option)
-            }
-        }
-        .pickerStyle(.menu)
-        performanceSlider(.expression)
-        performanceSlider(.vibrato)
-        performanceSlider(.bowBite)
-        Toggle("Waveguide", isOn: $waveguide)
-        performanceSlider(.bowSpeed)
-            .disabled(!waveguide || bowArticulation.wrappedValue == .spiccato)
-        performanceSlider(.bowPressure)
-        performanceSlider(.legatoTransition)
-        performanceSlider(.bowPosition)
-        sliderEndpoints("Fingerboard", "Bridge")
-        performanceSlider(.bowTravel)
-        sliderEndpoints("Frog", "Tip")
-    }
-
-    private func sliderEndpoints(_ from: LocalizedStringKey, _ to: LocalizedStringKey) -> some View {
-        HStack {
-            Text(from)
-            Spacer()
-            Text(to)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.top, -9)
-    }
-
-    #endif
-
     private func performanceBinding(_ parameter: PerformanceParameter) -> Binding<Double> {
         Binding(
             get: { Double(performanceValues[parameter] ?? parameter.defaultValue) },
@@ -441,107 +456,68 @@ struct StringsView: View {
         )
     }
 
-    #if os(iOS)
-    private func performanceSlider(_ parameter: PerformanceParameter) -> some View {
-        let amount = performanceBinding(parameter)
-        let range = Double(parameter.range.lowerBound)...Double(parameter.range.upperBound)
-        let tuning = parameter == .tuning
-        let value = tuning
-            ? amount.wrappedValue.formatted(.number.precision(.fractionLength(1))) + " Hz"
-            : amount.wrappedValue.formatted(.percent.scale(1).precision(.fractionLength(0)))
-        return soundSlider(LocalizedStringKey(parameter.label), amount: amount, range: range,
-                           step: tuning ? 0.1 : 1, display: value)
-    }
-
-    private func soundSlider(_ label: LocalizedStringKey, amount: Binding<Double>,
-                             range: ClosedRange<Double>, step: Double, display: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(label)
-                    .font(.subheadline.weight(.medium))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Text(display)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(SynthControlFinish.muted)
-                    .fixedSize()
-                    .accessibilityHidden(true)
-            }
-            instrumentSlider(label, amount: amount, range: range, step: step, display: display)
-        }
-        .foregroundStyle(SynthControlFinish.ink)
-    }
-
-    private func instrumentSlider(_ label: LocalizedStringKey, amount: Binding<Double>,
-                                  range: ClosedRange<Double>, step: Double, display: String) -> some View {
-        Slider(value: amount, in: range, step: step) { Text(label) }
-            .labelsHidden()
-            .tint(SynthControlFinish.sliderTint)
-            .accessibilityLabel(Text(label))
-            .accessibilityValue(Text(verbatim: display))
-    }
-
-    #endif
-
     private var maximumOctave: Int { visibleNotes == 14 ? 6 : 7 }
 
     #if os(iOS)
     private var controls: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 0) {
-                iconButton("chevron.left", label: "Lower octave") { shift(-1) }
-                    .disabled(octave == 0)
-                Group {
-                    if octave == 0 {
-                        Text("Bass")
-                    } else if octave == maximumOctave {
-                        Text("Treble")
-                    } else {
-                        Text(verbatim: "C\(octave)")
+        panel("Performance") {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 3) {
+                    octaveControls
+                    sustainSwitch
+                    pizzicatoSwitch
+                    demoButton
+                    iconButton("stop.circle", label: "Stop all sound", action: stopAllSound)
+                    infoButton
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 3) {
+                        octaveControls
+                        sustainSwitch
+                        pizzicatoSwitch
+                    }
+                    HStack(spacing: 3) {
+                        demoButton
+                        iconButton("stop.circle", label: "Stop all sound", action: stopAllSound)
+                        infoButton
                     }
                 }
-                    .font(.subheadline.monospacedDigit().weight(.medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .frame(minWidth: 30)
-                    .accessibilityLabel(Text("Octave range"))
-                    .accessibilityValue(Text(verbatim: rangeDescription))
-                iconButton("chevron.right", label: "Higher octave") { shift(1) }
-                    .disabled(octave == maximumOctave)
             }
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-
-            HStack(spacing: 5) {
-                Image(systemName: "speedometer")
-                    .font(.footnote)
-                    .foregroundStyle(accent)
-                    .accessibilityHidden(true)
-                instrumentSlider("Velocity", amount: $velocity, range: 5...100, step: 1,
-                                 display: Int((velocity * 1.27).rounded()).formatted())
-            }
-
-            pedalToggle("hand.tap", label: "Pizzicato", isOn: $pizzicato)
-            iconButton("stop.circle", label: "Stop all sound", action: stopAllSound)
         }
+    }
+
+    private var octaveControls: some View {
+        HStack(spacing: 0) {
+            iconButton("chevron.left", label: "Lower octave") { shift(-1) }
+                .disabled(octave == 0)
+            Group {
+                if octave == 0 {
+                    Text("Bass")
+                } else if octave == maximumOctave {
+                    Text("Treble")
+                } else {
+                    Text(verbatim: "C\(octave)")
+                }
+            }
+                .font(.subheadline.monospacedDigit().weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(minWidth: 30)
+                .accessibilityLabel(Text("Octave range"))
+                .accessibilityValue(Text(verbatim: rangeDescription))
+            iconButton("chevron.right", label: "Higher octave") { shift(1) }
+                .disabled(octave == maximumOctave)
+        }
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
     }
     #endif
 
     private func pedalToggle(_ symbol: String, label: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            Label(label, systemImage: symbol)
-                .labelStyle(.iconOnly)
-                .frame(width: 44, height: 44)
-                .foregroundStyle(isOn.wrappedValue ? Color.black : accent)
-                .background {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(.white.opacity(0.06))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(accent)
-                                .opacity(isOn.wrappedValue ? 1 : 0)
-                        }
-                }
-                .animation(InstrumentMotion.control.animation(reduced: reduceMotion), value: isOn.wrappedValue)
+            HardwareSwitchFace(active: isOn.wrappedValue) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .bold))
+            }
         }
         .toggleStyle(.button)
         .buttonStyle(InstrumentButtonStyle())
@@ -555,17 +531,66 @@ struct StringsView: View {
     }
 
     private func iconButton(_ symbol: String, label: LocalizedStringKey,
-                            help: LocalizedStringKey? = nil, action: @escaping () -> Void) -> some View {
+                            help: LocalizedStringKey? = nil, active: Bool = false,
+                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.medium))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            HardwareSwitchFace(active: active) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .bold))
+            }
         }
         .buttonStyle(InstrumentButtonStyle())
-        .foregroundStyle(accent)
         .accessibilityLabel(Text(label))
         .help(Text(help ?? label))
+    }
+
+    private var demoButton: some View {
+        iconButton(demoTask == nil ? "play.circle" : "stop.circle.fill",
+                   label: demoTask == nil ? "Play Clair de lune excerpt" : "Stop Clair de lune excerpt",
+                   active: demoTask != nil) {
+            if demoTask == nil {
+                playDemo()
+            } else {
+                stopDemo()
+            }
+        }
+        .disabled(audio.unavailable || !playsAudio)
+    }
+
+    private func playDemo() {
+        stopAllSound()
+        let clock = ContinuousClock()
+        let start = clock.now
+        demoTask = Task { @MainActor in
+            do {
+                for event in clairDeLune {
+                    try await clock.sleep(until: start.advanced(by: .milliseconds(event.beat * 270)))
+                    try Task.checkCancellation()
+                    let next = Set(event.notes)
+                    for note in demoNotes.subtracting(next).sorted() {
+                        audio.noteOff(note)
+                    }
+                    for note in event.notes where !demoNotes.contains(note) {
+                        audio.noteOn(note, velocity: event.velocity,
+                                     pizzicato: pizzicato || !midiPizzicatoSources.isEmpty)
+                    }
+                    demoNotes = next
+                }
+                demoTask = nil
+                updateSustain()
+            } catch {
+                // The caller already cleared the visible notes and stopped the demo.
+            }
+        }
+    }
+
+    private func stopDemo() {
+        guard let demoTask else { return }
+        demoTask.cancel()
+        self.demoTask = nil
+        demoNotes.removeAll()
+        audio.releaseAll()
+        updateSustain()
     }
 
     private func shift(_ direction: Int) {
@@ -577,6 +602,7 @@ struct StringsView: View {
         // A dragged finger can leave one key and enter another in the same update.
         let releases = touches.subtracting(notes).filter { accessibilityNotes[$0] == nil && !hasMIDIKey($0) }
         let presses = notes.subtracting(touches).sorted()
+        if !presses.isEmpty { stopDemo() }
         let plucked = pizzicato || !midiPizzicatoSources.isEmpty
         let connect = bowArticulation.wrappedValue == .legato && !plucked
         if !connect { releases.forEach(audio.noteOff) }
@@ -593,6 +619,7 @@ struct StringsView: View {
     }
 
     private func stopAllSound() {
+        stopDemo()
         touches.removeAll()
         accessibilityNotes.removeAll()
         midiKeys.removeAll()
@@ -616,7 +643,7 @@ struct StringsView: View {
     }
 
     private func updateSustain() {
-        audio.sustain(sustain || !midiSustainSources.isEmpty)
+        audio.sustain(demoTask == nil && (sustain || !midiSustainSources.isEmpty))
     }
 
     private func hasMIDIKey(_ note: Int) -> Bool { midiKeys.contains { $0.note == note } }
@@ -627,6 +654,7 @@ struct StringsView: View {
         #endif
         switch event {
         case let .press(channel, note, velocity):
+            stopDemo()
             midiKeys.insert(MIDIKey(source: source, channel: channel, note: note))
             audio.midiNoteOn(note, velocity: velocity, pizzicato: pizzicato || !midiPizzicatoSources.isEmpty)
         case let .release(channel, note):
@@ -664,6 +692,7 @@ struct StringsView: View {
     }
 
     private func playAccessibleNote(_ note: Int) {
+        stopDemo()
         let token = UUID()
         accessibilityNotes[note] = token
         audio.noteOn(note, velocity: Int(velocity), pizzicato: pizzicato || !midiPizzicatoSources.isEmpty)
@@ -676,17 +705,61 @@ struct StringsView: View {
     }
 }
 
-// The Synth hardware finish is shared by the knob legends and native slider rows.
+// Shared materials for the panel hardware.
 private enum SynthControlFinish {
     static let ink = Color(red: 0.83, green: 0.84, blue: 0.77)
     static let muted = Color(red: 0.62, green: 0.66, blue: 0.64)
-    static let sliderTint = Color(red: 1.0, green: 0.61, blue: 0.25)
+    static let amber = Color(red: 1.0, green: 0.61, blue: 0.25)
+
+    static let rim = LinearGradient(colors: [.black, Color(white: 0.21), .black],
+                                    startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let turnedMetal = AngularGradient(
+        colors: [Color(white: 0.75), Color(white: 0.25), .white, Color(white: 0.35), Color(white: 0.75)],
+        center: .center
+    )
+    static let brushedMetal = LinearGradient(colors: [Color(white: 0.78), Color(white: 0.51), Color(white: 0.70)],
+                                             startPoint: .top, endPoint: .bottom)
 
     static let legend = Font.system(size: 9, weight: .semibold, design: .monospaced)
 }
 
-#if os(macOS)
+private struct HardwareSwitchFace<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+    var width: CGFloat = 44
+    var active = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Capsule()
+            .fill(SynthControlFinish.rim)
+            .overlay { Capsule().strokeBorder(.black, lineWidth: 1.5) }
+            .overlay {
+                Capsule().strokeBorder(SynthControlFinish.amber, lineWidth: 1.5)
+                    .opacity(active ? 1 : 0)
+            }
+            .overlay {
+                Capsule()
+                    .fill(SynthControlFinish.brushedMetal)
+                    .padding(5)
+            }
+            .overlay { content().foregroundStyle(Color(white: 0.08)) }
+            .frame(width: width - 8, height: 36)
+            .shadow(color: .black.opacity(0.65), radius: 2, x: 1, y: 3)
+            .opacity(enabled ? 1 : 0.45)
+            .frame(width: width, height: 44)
+            .contentShape(Rectangle())
+            .animation(InstrumentMotion.control.animation(reduced: reduceMotion), value: active)
+    }
+}
+
 private struct RotaryKnob: View {
+    #if os(macOS)
+    static let cellWidth: CGFloat = 58
+    #else
+    static let cellWidth: CGFloat = 54
+    #endif
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: LocalizedStringKey
     let label: LocalizedStringKey
@@ -727,7 +800,7 @@ private struct RotaryKnob: View {
                 .foregroundStyle(SynthControlFinish.muted)
                 .minimumScaleFactor(0.8)
         }
-        .frame(width: 58)
+        .frame(width: Self.cellWidth)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(label))
         .accessibilityValue(readout)
@@ -756,20 +829,18 @@ private struct RotaryKnob: View {
                 context.stroke(ticks, with: .color(SynthControlFinish.ink.opacity(0.55)), lineWidth: 1)
             }
             Circle()
-                .fill(LinearGradient(colors: [.black, Color(white: 0.21), .black],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(SynthControlFinish.rim)
                 .overlay { Circle().strokeBorder(.black, lineWidth: 1.5) }
                 .overlay {
                     Circle()
-                        .strokeBorder(SynthControlFinish.sliderTint, lineWidth: 1)
+                        .strokeBorder(SynthControlFinish.amber, lineWidth: 1)
                         .opacity(dragStart == nil ? 0 : 0.88)
                         .animation(InstrumentMotion.control.animation(reduced: reduceMotion), value: dragStart != nil)
                 }
                 .frame(width: 36, height: 36)
                 .shadow(color: .black.opacity(0.65), radius: 2, x: 1, y: 3)
             Circle()
-                .fill(AngularGradient(colors: [Color(white: 0.75), Color(white: 0.25), .white,
-                                                Color(white: 0.35), Color(white: 0.75)], center: .center))
+                .fill(SynthControlFinish.turnedMetal)
                 .frame(width: 23, height: 23)
             Capsule()
                 .fill(SynthControlFinish.ink)
@@ -781,7 +852,7 @@ private struct RotaryKnob: View {
         }
         .frame(width: 50, height: 50)
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 3)
+        .highPriorityGesture(DragGesture(minimumDistance: 3)
             .onChanged { event in
                 if dragStart == nil { dragStart = value }
                 adjust(to: (dragStart ?? value) - event.translation.height * (span / dragDistance))
@@ -798,11 +869,6 @@ private struct RotaryKnob: View {
         self.value = min(range.upperBound, max(range.lowerBound, rounded))
     }
 }
-#endif
-
-private enum SoundSection: Hashable {
-    case bow, space
-}
 
 private extension BowArticulation {
     var label: LocalizedStringKey {
@@ -813,6 +879,20 @@ private extension BowArticulation {
         }
     }
 }
+
+// First four measures of Debussy's Clair de lune, arranged for a short string demo.
+// Source: Mutopia 1778, transcribed by Keith OHara from the 1905 Fromont edition (public domain).
+private let clairDeLune: [(beat: Int, notes: [Int], velocity: Int)] = [
+    (1, [65, 68], 52), (2, [65, 68, 77, 80], 61), (6, [65, 68, 73, 77], 55),
+    (9, [66, 69, 73, 77], 49), (10, [66, 69, 72, 75], 54),
+    (11, [66, 69, 73, 77], 56), (12, [66, 69, 72, 75], 51),
+    (18, [65, 68, 72, 75], 49), (19, [65, 68, 70, 73], 53),
+    (20, [65, 68, 72, 75], 56), (21, [65, 68, 70, 73], 56),
+    (23, [65, 68, 70, 77], 60), (26, [65, 68, 70, 73], 54),
+    (27, [63, 66, 70, 73], 50), (28, [63, 66, 68, 72], 53),
+    (29, [63, 66, 70, 73], 54), (30, [63, 66, 68, 72], 49),
+    (36, [], 0),
+]
 
 private struct MIDIKey: Hashable {
     let source: MIDIEndpointRef
@@ -829,7 +909,7 @@ private struct KeyWindow: Hashable {
 struct StringsView_Previews: PreviewProvider {
     static var previews: some View {
         #if os(macOS)
-        StringsView(playsAudio: false).frame(width: 790)
+        StringsView(playsAudio: false).frame(width: 820)
         #else
         Group {
             StringsView(playsAudio: false)

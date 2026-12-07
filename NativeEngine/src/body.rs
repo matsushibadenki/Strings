@@ -1,4 +1,4 @@
-//! Stereo body resonators excited by the pitch range of each sounding string.
+//! Bridge-driven body radiation for the low, middle and high registers.
 
 // Center frequency in Hz, time to decay by 60 dB in seconds, and signed gain.
 // These profiles are voiced by hand for the section's low, middle and high notes.
@@ -29,37 +29,73 @@ const PROFILES: [[(f32, f32, f32); 6]; 3] = [
     ],
 ];
 
+// Relative shell geometry, coupling strength, and radiation for each register.
+struct ShellProfile {
+    back_pitch_ratio: f32,
+    back_decay_ratio: f32,
+    coupling: [f32; 3],
+    back_radiation: f32,
+    air_radiation: f32,
+    air_crossfeed: f32,
+}
+
+const SHELLS: [ShellProfile; 3] = [
+    ShellProfile {
+        back_pitch_ratio: 1.07,
+        back_decay_ratio: 0.91,
+        coupling: [0.09, 0.40, 0.31],
+        back_radiation: 0.54,
+        air_radiation: 4.4,
+        air_crossfeed: 0.24,
+    },
+    ShellProfile {
+        back_pitch_ratio: 1.14,
+        back_decay_ratio: 0.77,
+        coupling: [0.13, 0.31, 0.21],
+        back_radiation: 0.59,
+        air_radiation: 3.1,
+        air_crossfeed: 0.17,
+    },
+    ShellProfile {
+        back_pitch_ratio: 1.21,
+        back_decay_ratio: 0.59,
+        coupling: [0.06, 0.19, 0.11],
+        back_radiation: 0.27,
+        air_radiation: 2.3,
+        air_crossfeed: 0.10,
+    },
+];
+
 pub(super) struct BodyResonance {
-    modes: [[[Mode; 6]; 2]; 3],
+    bodies: [[RadiatingBody; 2]; 3],
 }
 
 impl BodyResonance {
     pub(super) fn new(rate: f32) -> Self {
         Self {
-            modes: PROFILES.map(|profile| {
-                [0.96, 1.04].map(|spread| {
-                    profile.map(|(hz, decay, gain)| Mode::new(rate, hz * spread, decay, gain))
-                })
+            bodies: std::array::from_fn(|register| {
+                [0.96, 1.04].map(|spread| RadiatingBody::new(rate, register, spread))
             }),
         }
     }
 
     pub(super) fn render(&mut self, inputs: [[f32; 2]; 3]) -> [f32; 2] {
         let mut output = [0.0; 2];
-        for (register, input) in self.modes.iter_mut().zip(inputs) {
-            for ((channel, modes), sample) in output.iter_mut().zip(register).zip(input) {
-                *channel += modes
-                    .iter_mut()
-                    .map(|mode| mode.sample(sample))
-                    .sum::<f32>();
-            }
+        for ((bodies, [left, right]), profile) in self.bodies.iter_mut().zip(inputs).zip(&SHELLS) {
+            let [left_body, right_body] = bodies;
+            let [left_plate, left_air] = left_body.radiate(left);
+            let [right_plate, right_air] = right_body.radiate(right);
+            // Low-frequency air radiation reaches both channels more evenly than the plates.
+            let cross = profile.air_crossfeed;
+            output[0] += left_plate + (1.0 - cross) * left_air + cross * right_air;
+            output[1] += right_plate + (1.0 - cross) * right_air + cross * left_air;
         }
         output
     }
 
     pub(super) fn clear(&mut self) {
-        for mode in self.modes.iter_mut().flatten().flatten() {
-            mode.state = [0.0; 2];
+        for body in self.bodies.iter_mut().flatten() {
+            body.clear();
         }
     }
 
@@ -71,6 +107,125 @@ impl BodyResonance {
         let low = 1.0 - smooth(165.0, 330.0, frequency);
         let high = smooth(440.0, 880.0, frequency);
         [low, 1.0 - low - high, high]
+    }
+}
+
+struct RadiatingBody {
+    shell: CoupledShell,
+    upper_modes: [Mode; 4],
+}
+
+impl RadiatingBody {
+    fn new(rate: f32, register: usize, spread: f32) -> Self {
+        let profile = &SHELLS[register];
+        let [(air_hz, air_decay, air_gain), (plate_hz, plate_decay, plate_gain), a, b, c, d] =
+            PROFILES[register];
+        Self {
+            shell: CoupledShell::new(
+                rate,
+                [
+                    plate_hz * spread,
+                    plate_hz * profile.back_pitch_ratio * spread,
+                    air_hz * spread,
+                ],
+                [
+                    plate_decay,
+                    plate_decay * profile.back_decay_ratio,
+                    air_decay,
+                ],
+                [plate_gain, air_gain],
+                profile,
+            ),
+            upper_modes: [a, b, c, d]
+                .map(|(hz, decay, gain)| Mode::new(rate, hz * spread, decay, gain)),
+        }
+    }
+
+    fn radiate(&mut self, bridge_force: f32) -> [f32; 2] {
+        let [plate, air] = self.shell.sample(bridge_force);
+        let upper = self
+            .upper_modes
+            .iter_mut()
+            .map(|mode| mode.sample(bridge_force))
+            .sum::<f32>();
+        [plate + upper, air]
+    }
+
+    fn clear(&mut self) {
+        self.shell.displacement = [0.0; 3];
+        self.shell.velocity = [0.0; 3];
+        for mode in &mut self.upper_modes {
+            mode.state = [0.0; 2];
+        }
+    }
+}
+
+/// Mass-normalized front plate, back plate, and cavity air coordinates.
+/// Positive coupling springs store energy proportional to the squared
+/// displacement difference. The bridge applies force to the front plate only.
+struct CoupledShell {
+    displacement: [f32; 3],
+    velocity: [f32; 3],
+    stiffness: [f32; 3],
+    damping: [f32; 3],
+    coupling: [f32; 3],
+    drive: f32,
+    radiation: [f32; 3],
+}
+
+impl CoupledShell {
+    fn new(
+        rate: f32,
+        frequencies: [f32; 3],
+        decays: [f32; 3],
+        [plate, air]: [f32; 2],
+        profile: &ShellProfile,
+    ) -> Self {
+        // Fold the time step into stiffness and velocity to integrate without
+        // large physical-unit constants in the audio loop.
+        let stiffness = frequencies.map(|hz| (std::f32::consts::TAU * hz / rate).powi(2));
+        let damping = decays.map(|rt60| (-2.0 * 1000.0_f32.ln() / (rate * rt60)).exp());
+        Self {
+            displacement: [0.0; 3],
+            velocity: [0.0; 3],
+            stiffness,
+            damping,
+            coupling: [
+                profile.coupling[0] * stiffness[0],
+                profile.coupling[1] * stiffness[2],
+                profile.coupling[2] * stiffness[2],
+            ],
+            drive: 1.7 * (1.0 - damping[0]),
+            radiation: [
+                plate,
+                plate * profile.back_radiation,
+                air * profile.air_radiation,
+            ],
+        }
+    }
+
+    fn sample(&mut self, force: f32) -> [f32; 2] {
+        let [front, back, air] = self.displacement;
+        let [front_back, front_air, back_air] = self.coupling;
+        let plate_spring = front_back * (front - back);
+        let front_spring = front_air * (front - air);
+        let back_spring = back_air * (back - air);
+        let acceleration = [
+            force * self.drive - self.stiffness[0] * front - plate_spring - front_spring,
+            -self.stiffness[1] * back + plate_spring - back_spring,
+            -self.stiffness[2] * air + front_spring + back_spring,
+        ];
+        // Semi-implicit integration stays well within its stability limit for
+        // these low modes at all supported sample rates.
+        for (i, acceleration) in acceleration.into_iter().enumerate() {
+            self.velocity[i] = self.damping[i] * self.velocity[i] + acceleration;
+            self.displacement[i] += self.velocity[i];
+        }
+        let [front_velocity, back_velocity, air_velocity] = self.velocity;
+        [
+            self.radiation[0] * front_velocity + self.radiation[1] * back_velocity,
+            self.radiation[2] * air_velocity,
+        ]
     }
 }
 
@@ -110,6 +265,60 @@ impl Mode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bridge_excites_cavity_through_plate_coupling_and_resets_cleanly() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let mut coupled = RadiatingBody::new(rate, 0, 1.0);
+            let mut isolated = RadiatingBody::new(rate, 0, 1.0);
+            isolated.shell.coupling = [0.0; 3];
+            let mut cavity_peak: f32 = 0.0;
+            let mut late_peak: f32 = 0.0;
+            for frame in 0..(rate * 0.3) as usize {
+                let force = if frame == 0 { 1.0 } else { 0.0 };
+                let [plate, air] = coupled.radiate(force);
+                assert!(plate.is_finite() && air.is_finite());
+                assert_eq!(isolated.radiate(force)[1], 0.0);
+                cavity_peak = cavity_peak.max(air.abs());
+                if frame > (rate * 0.25) as usize {
+                    late_peak = late_peak.max(air.abs());
+                }
+            }
+            assert!(cavity_peak > 1e-5);
+            assert!(late_peak < cavity_peak * 0.01);
+            coupled.radiate(1.0);
+            coupled.clear();
+            assert_eq!(coupled.radiate(0.0), [0.0; 2]);
+        }
+    }
+
+    #[test]
+    fn cavity_radiation_and_decay_differ_in_all_three_registers() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let [low, mid, high] = [0, 1, 2].map(|register| {
+                let mut body = RadiatingBody::new(rate, register, 1.0);
+                let mut air_energy = 0.0;
+                let mut late_energy = 0.0;
+                for frame in 0..(rate * 0.15) as usize {
+                    let [_, air] = body.radiate(if frame == 0 { 1.0 } else { 0.0 });
+                    air_energy += air * air;
+                    if frame >= (rate * 0.025) as usize {
+                        late_energy += air * air;
+                    }
+                }
+                assert!(air_energy > 0.0);
+                [air_energy, late_energy / air_energy]
+            });
+            assert!(
+                low[0] > mid[0] && mid[0] > high[0],
+                "{low:?} {mid:?} {high:?}"
+            );
+            assert!(
+                low[1] > mid[1] && mid[1] > high[1],
+                "{low:?} {mid:?} {high:?}"
+            );
+        }
+    }
 
     #[test]
     fn register_weights_are_continuous_and_sum_to_one() {

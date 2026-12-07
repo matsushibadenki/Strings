@@ -70,6 +70,7 @@ struct Voice {
     attack: f32,
     natural_decay: f32,
     contact_time: f32,
+    bow_contact: f32,
     impact: f32,
     age: f32,
     friction_low: f32,
@@ -97,6 +98,7 @@ impl Voice {
         attack: 0.0,
         natural_decay: 0.0,
         contact_time: 0.0,
+        bow_contact: 0.0,
         impact: 0.0,
         age: 0.0,
         friction_low: 0.0,
@@ -147,6 +149,7 @@ impl Voice {
                 0.0
             },
             contact_time,
+            bow_contact: 1.0,
             impact: 0.28 + 0.82 * velocity,
             ..Self::SILENT
         };
@@ -205,6 +208,7 @@ impl Voice {
         brightness: f32,
         speed: f32,
         contact: f32,
+        noise: f32,
         performance: &BowPerformance,
     ) -> [f32; 2] {
         let inverse_rate = rate.recip();
@@ -212,32 +216,30 @@ impl Voice {
         // waves and bow junction keep their state throughout the glide.
         self.advance_glide();
         self.age += inverse_rate;
-        let driving = self.gate != Gate::Released;
-        if driving {
-            self.level += (self.peak - self.level) * self.attack;
+        if self.gate == Gate::Released {
+            // Lift the hair faster than the freely ringing string decays.
+            // Use the live pitch so a glide does not jump to a new release rate.
+            let loss = 1.0 - fast_release;
+            self.bow_contact *= 1.0 - 3.0 * loss;
+            let pitch = self.frequency / (330.0 + self.frequency);
+            self.level *= 1.0 - loss * (0.63 + 0.75 * pitch);
         } else {
-            self.level *= fast_release;
+            self.level += (self.peak - self.level) * self.attack;
         }
         let vibrato = (self.vibrato[1] * TAU).sin();
-        self.vibrato[1] += VIBRATO_HZ[1] * inverse_rate;
+        self.vibrato[1] += (VIBRATO_HZ[1] + 0.22 * self.variation) * inverse_rate;
         self.vibrato[1] -= self.vibrato[1].trunc();
         let vibrato_entry = ((self.age - 0.065) * 3.3).clamp(0.0, 1.0);
         let modulation = 1.0 + vibrato * vibrato_entry * VIBRATO_DEPTH[1] * performance.vibrato;
         let frequency = self.frequency * performance.tuning_ratio * modulation;
         let acceleration = 1.0 + (self.age * 75.0).min(1.0) * (1.0 + performance.bite) * 3.0;
-        let bow_velocity = if driving {
-            (0.72 * speed)
-                * (1.0 - acceleration.recip())
-                * (0.85 + 0.30 * self.impact)
-                * (1.08 - 0.16 * performance.travel)
-        } else {
-            0.0
-        };
-        let pressure = if driving {
-            (performance.pressure * (1.16 - 0.32 * performance.travel)).min(1.0)
-        } else {
-            0.0
-        };
+        let bow_velocity = (0.72 * speed)
+            * (1.0 - acceleration.recip())
+            * (0.85 + 0.30 * self.impact)
+            * (1.08 - 0.16 * performance.travel)
+            * self.bow_contact;
+        let pressure =
+            (performance.pressure * (1.16 - 0.32 * performance.travel)).min(1.0) * self.bow_contact;
         let signal = guide.sample(
             rate / frequency,
             contact,
@@ -245,6 +247,7 @@ impl Voice {
             pressure,
             brightness,
             inverse_rate,
+            noise,
         );
         let out = signal * self.level * 1.10;
         // Keep each register in a stable stereo position while the note glides.
@@ -673,6 +676,7 @@ impl StringsDSP {
                         brightness,
                         speed,
                         contact,
+                        noise,
                         &performance,
                     )
                 } else {

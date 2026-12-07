@@ -317,7 +317,7 @@ fn waveguide_handles_polyphony_and_clears_after_stop() {
         assert_eq!(dsp.render_frame(), [0.0, 0.0]);
         dsp.note_on(62, 0.5, false);
         assert_eq!(
-            dsp.waveguides[0].sample(160.0, 0.1, 0.0, 0.0, 0.5, (rate as f32).recip()),
+            dsp.waveguides[0].sample(160.0, 0.1, 0.0, 0.0, 0.5, (rate as f32).recip(), 0.0),
             0.0
         );
     }
@@ -382,5 +382,38 @@ fn invalid_control_values_leave_the_sounding_instrument_unchanged() {
     }
     for _ in 0..2048 {
         assert_eq!(invalid.render_frame(), reference.render_frame());
+    }
+}
+
+#[test]
+fn waveguide_bow_lifts_after_pedal_release_and_low_strings_ring_longer() {
+    for rate in [44_100.0, 48_000.0, 96_000.0] {
+        let mut dsp = StringsDSP::new(rate);
+        dsp.sustain(1.0);
+        dsp.note_on(45, 0.7, false);
+        dsp.note_on(81, 0.7, false);
+        dsp.note_off(45);
+        dsp.note_off(81);
+        for _ in 0..(rate * 0.15) as usize {
+            dsp.render_frame();
+        }
+        assert_eq!(dsp.voices[0].bow_contact, 1.0);
+        assert_eq!(dsp.voices[1].bow_contact, 1.0);
+
+        let low_start = dsp.voices[0].level;
+        let high_start = dsp.voices[1].level;
+        dsp.sustain(0.0);
+        dsp.render_frame();
+        assert!(dsp.voices[0].bow_contact > 0.98);
+        assert!(dsp.voices[0].bow_contact < 1.0);
+        for _ in 0..(rate * 0.015) as usize {
+            dsp.render_frame();
+        }
+        assert!(dsp.voices[0].bow_contact < 0.01);
+        assert!(dsp.voices[0].level / low_start > dsp.voices[1].level / high_start);
+        for _ in 0..(rate * 0.15) as usize {
+            dsp.render_frame();
+        }
+        assert!(!dsp.voices[0].active() && !dsp.voices[1].active());
     }
 }

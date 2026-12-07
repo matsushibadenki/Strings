@@ -16,7 +16,7 @@ Compare [additive legato](docs/audio/legato-additive.wav) with [waveguide legato
 
 | macOS | iPhone 17e |
 | --- | --- |
-| <img src="docs/screenshots/macos-en.png" alt="Strings for Mac in English with 18 knobs, a switch panel and an 88-key mini keyboard" width="720"> | <img src="docs/screenshots/iphone-en.png" alt="iPhone performance view with the keyboard and velocity slider" width="220"> |
+| <img src="docs/screenshots/macos-en.png" alt="Strings for Mac in English with four control panels and an 88-key mini keyboard" width="720"> | <img src="docs/screenshots/iphone-en.png" alt="iPhone performance view with four control panels above the keyboard" width="220"> |
 
 ## Build
 
@@ -39,7 +39,9 @@ Mac displays the full 88-key range from A0 to C8. Drag a knob up or down to adju
 - **Bow position** moves the string contact point from fingerboard to bridge. **Bow stroke** adjusts the position from frog to tip. Controls also include expression, vibrato depth, bow bite, bow pressure, legato transition time, body resonance, ensemble width, brightness, reverb, master volume, and A4 tuning from 430–450 Hz.
 - Turn off sustain to release the note when you let go of the key. Use the stop button or **Esc** on Mac to clear notes, sustain, and reverb output.
 
-Choose 12 or 24 dB/oct (the default) in the filter slope selector. Enable the low-pass to shape the strings and body resonance before room reverb. Cutoff spans 60 Hz to 18 kHz, and Resonance boosts the area around the cutoff. Use the diagonal-line button on Mac or the Body and Space tab on iPhone and iPad.
+Body uses a bridge-driven model of coupled top plate, back plate, and cavity air motion. Higher plate modes add detail. The response blends across the low, middle, and high registers, and Body controls how much of that radiation is mixed in. The low register has the strongest and longest cavity response. The middle register blends both plates, while the upper register favors shorter plate resonances.
+
+Choose 12 or 24 dB/oct (the default) in the filter slope selector. Enable the low-pass to shape the strings and body resonance before room reverb. Cutoff spans 60 Hz to 18 kHz, and Resonance boosts the area around the cutoff. Use the diagonal-line button to enable the low-pass and the adjacent 12/24 dB/oct switch to change its slope. On iPhone and iPad, tone knobs and switches sit directly above the keyboard.
 
 Compare the same nine-second phrase with the filter [off](docs/audio/filter-24db-off.wav), [on at 1.1 kHz with 0% resonance](docs/audio/filter-24db-on.wav), and [sweeping from 7.5 kHz to 420 Hz and back with resonance varying from 5% to 85%](docs/audio/filter-24db-sweep.wav). The sweep begins at 0.25 and 4.25 seconds. Resonance varies in opposite directions relative to cutoff in the two passes. All versions use the same export gain and have reverb disabled.
 
