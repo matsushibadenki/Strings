@@ -8,15 +8,29 @@ Piano と同じ SwiftUI・Rust・AUv3 構成で作ったストリングス音源
 
 [試聴用 WAV](docs/strings-demo.wav) は、弓弾きのコード、ピチカートのアルペジオ、レガートの旋律、弓の位置の変化、ベロシティを変えたスピッカートを順に収録しています。
 レガートの聴き比べは [改良前](docs/audio/legato-before.wav) と [改良後](docs/audio/legato-after.wav)。同じフレーズを同じ設定で、リバーブを切って書き出しています。
-持続弓の比較は [現行方式](docs/audio/bowed-additive.wav) と [初期ウェーブガイドの録音](docs/audio/bowed-waveguide.wav)。同じ8.11秒のフレーズで、約6秒から保持音の弓圧・弓速・接点を動かしています。リバーブを切り、比較用 WAV の平均レベルを揃えました。新規設定では **ウェーブガイド** が既定です。Mac は波形アイコン、iPhone・iPad は音色調整からオフにすると加算合成に切り替わります。切り替えは次に弓を引き始める音から反映されます。
+持続弓の比較は [現行方式](docs/audio/bowed-additive.wav) と [初期ウェーブガイドの録音](docs/audio/bowed-waveguide.wav)。同じ8.11秒のフレーズで、約6秒から保持音の弓圧・弓速・接点を動かしています。リバーブを切り、比較用 WAV の平均レベルを揃えました。新規設定では **ウェーブガイド** が既定です。Mac は波形アイコン、iPhone・iPad は音色調整からオフにすると加算合成に切り替わります。切り替えは次の発音から反映され、ピチカートにも適用されます。
 胴鳴りの比較は [改良前](docs/audio/body-before.wav) と [改良後](docs/audio/body-after.wav)。同じ設定で低音域・中音域・高音域の順に演奏し、約6秒から音域をまたぐレガートを収録しています。リバーブを切った状態で書き出しています。
+駒と胴の双方向モデルは [改良前](docs/audio/bridge-before.wav) と [改良後](docs/audio/bridge-after.wav) で試聴できます。低音・中音・高音の単音、和音、レガートを同じ演奏データと書き出しゲインで収録し、リバーブは切っています。
+魂柱とバスバーの効果を [改良前](docs/audio/soundpost-bass-bar-before.wav) と [改良後](docs/audio/soundpost-bass-bar-after.wav) で比較できます。上の駒のデモと同じフレーズで、リバーブなし・共通ゲインです。
+テールピースと駒後方の弦の共鳴を [改良前](docs/audio/tailpiece-afterlength-before.wav) と [改良後](docs/audio/tailpiece-afterlength-after.wav) で比較できます。駒のデモと同じフレーズを使い、リバーブを切って同じゲインで書き出しています。
+ナットと指板の反射は [改良前](docs/audio/nut-fingerboard-before.wav) と [改良後](docs/audio/nut-fingerboard-after.wav) で比較できます。開放弦と押弦を含む同じフレーズを、リバーブなし・共通ゲインで書き出しています。
+ピチカートのウェーブガイド化は [改良前](docs/audio/pizzicato-waveguide-before.wav) と [改良後](docs/audio/pizzicato-waveguide-after.wav) で比較できます。同じ9秒のフレーズを、リバーブなし・共通ゲインで書き出しています。
+スピッカートのウェーブガイド化は [改良前](docs/audio/spiccato-waveguide-before.wav) と [改良後](docs/audio/spiccato-waveguide-after.wav) で比較できます。強弱を変えた同音、連打、和音を含む同じ7秒を、リバーブなし・共通ゲインで収録しています。
+同じフレーズで使用弦を [III 弦（G3）](docs/audio/fingering-string-iii.wav) と [II 弦（D4）](docs/audio/fingering-string-ii.wav) に変えた比較です。リバーブなし・共通ゲインで、弓弾きとピチカートを収録しています。
+フラジオレットは [通常の弓弾き](docs/audio/bowed-harmonics-normal.wav) と [中央の節に軽く触れる奏法](docs/audio/bowed-harmonics-harmonic.wav) で比較できます。同じ音程・フレーズで、リバーブなし・共通ゲインです。
+同じフレーズを [通常の弓弾き](docs/audio/bowed-tremolo-normal.wav) と [トレモロ](docs/audio/bowed-tremolo-tremolo.wav) で比較できます。リバーブなし・共通ゲインです。トレモロでは弓速ノブで弓の往復の速さを調整できます。
+弱音器は [なし](docs/audio/sordino-off.wav) と [あり](docs/audio/sordino-on.wav) で比較できます。同じ弓弾きのフレーズを、リバーブなし・共通ゲインで収録しています。
+同じ弓弾きで [EQオフ](docs/audio/equalizer-off.wav) と [初期設定のEQオン](docs/audio/equalizer-on.wav) を比較できます。リバーブなし・共通ゲインです。
+同じフレーズで、[基準音量の調整前](docs/audio/master-output-before.wav)と[調整後](docs/audio/master-output-after.wav)、[弓の長さを制限する前](docs/audio/bow-release-limit-before.wav)と[制限した後](docs/audio/bow-release-limit-after.wav)を聴き比べられます。
 ウェーブガイドのレガートは [加算合成](docs/audio/legato-additive.wav) と [ウェーブガイド](docs/audio/legato-waveguide.wav) で聴き比べられます。上のレガート比較と同じ7.45秒のフレーズを使い、この2本はリバーブを切って平均音量を揃えました。**レガート** と **ウェーブガイド** を有効にすると、音程が移る間も弦の振動と弓の状態を引き継ぎます。
 
 ## スクリーンショット
 
-| macOS | iPhone 17e |
+| macOS・ストリングス | macOS・エフェクト |
 | --- | --- |
-| <img src="docs/screenshots/macos-ja.png" alt="日本語のMac版。角丸で区切った4つの操作パネルと88鍵のミニ鍵盤" width="720"> | <img src="docs/screenshots/iphone-ja.png" alt="iPhone版の演奏画面。4つの操作パネルと鍵盤" width="220"> |
+| <img src="docs/screenshots/macos-ja.png" alt="楽器モデルとリセットボタンを備えたストリングスタブ" width="480"> | <img src="docs/screenshots/macos-effects-ja.png" alt="EQ、フィルター、リバーブを表示したエフェクトタブ" width="480"> |
+
+[iPhone 17e（以前の画面）](docs/screenshots/iphone-ja.png)
 
 ## ビルド
 
@@ -76,6 +90,18 @@ DAWが指定したパラメーターランプは、レンダリングブロッ�
 
 サステインがオフの場合、弓弾きもピチカートも鍵盤を離すと短くフェードします。リバーブの余韻は設定に応じて残ります。最大同時発音数は 32 です。
 
+弓弾きでは、演奏中の弦から駒を介して他の開放弦にも振動が伝わり、開放弦の音程に近い成分が共鳴します。基準ピッチに追従し、どの弦を弾いているかは MIDI ノートから推定します。
+
+**弦** で IV（最低）〜I（最高）を指定できます。**位置** は弦が自動の場合に、開放音から指定した半音数に近い押弦位置を優先します。指定弦の開放音より低い音では弦を自動選択します。ウェーブガイドで次の発音から反映されます。
+
+**3バンドEQ** では、低域・中域・高域それぞれの中心周波数、ゲイン（±12 dB）、Qを調整できます。初期値は低域145 Hzで +2.5 dB、中域410 Hzで +3 dB、高域は0 dBです。EQはリバーブの手前に掛かります。
+
+鍵盤上の「ストリングス」と「エフェクト」でパネルを切り替えます。EQのオン・オフは「エフェクト」にあり、オフにしても各バンドの設定は保持されます。
+
+弓弾きは鍵盤やサステインを保持していても、一弓につき最長5.5秒で弓が離れます。その後は弦・胴・リバーブの余韻が減衰します。
+
+「ストリングス」の楽器ノブで、標準、ストラディヴァリウス、グァルネリ・デル・ジェス、アマティ、ガダニーニを選べます。各音色は胴の共鳴と減衰を調整したモデルです。個別の実楽器の測定値による校正は行っていません。
+
 ## ロードマップ
 
 - 🟢 [Done] 弓弾き、ピチカート、明るさ、ルームリバーブ、MIDI エクスプレッション
@@ -85,4 +111,25 @@ DAWが指定したパラメーターランプは、レンダリングブロッ�
 - 🟢 [Done] 弓と表現、胴鳴りと空間の音色パラメーター
 - 🟢 [Done] AUv3のMIDIイベントリスト対応と、モノラル出力・ノート終了の自動検証
 - 🟢 [Done] AUv3でDAWが指定したランプ時間と、ブロックをまたぐカットオフ・レゾナンスの自動検証
+- 🟢 [Done] 弓弾きで駒を介した開放弦の共鳴
+- 🟢 [Done] 弓と弦の接点に戻るねじれ振動と、押弦時の減衰
+- 🟢 [Done] テールガットの弾性・減衰と、テールピースから駒に戻る振動
+- 🟢 [Done] 左右の f 字孔を通る空気の慣性と、音域ごとの放射特性
+- 🟢 [Done] 側板のしなりを介した表板・裏板の連成振動
+- 🟢 [Done] 直交する二方向の弦振動と、振動周期の差によるうねり
+- 🟢 [Done] 弓圧と接点に応じた弓毛の接触幅
+- 🟢 [Done] 弦ごとの内部損失と、振動の伝播時間に応じた減衰
+- 🟢 [Done] 弦ごとの剛性による倍音の分散と、基音の遅延補正
+- 🟢 [Done] 弓による弦のたわみと、張力変化による微小な音程の上ずり
+- 🟢 [Done] ピチカートのウェーブガイド化と、駒・胴・開放弦への振動伝達
+- 🟢 [Done] 音程によらない胴全体の共鳴と、駒を介した振動の戻り
+- 🟢 [Done] 弓の接触と跳ね返りを使ったスピッカートのウェーブガイド化
+- 🟢 [Done] 弦選択・押弦位置と、弦による響きと減衰の違い
+- 🟢 [Done] 弦の中央に軽く触れるオクターブ・フラジオレット
+- 🟢 [Done] 弓の速度反転と圧力変化を使ったトレモロ
+- 🟢 [Done] 駒に付ける弱音器の質量と減衰をウェーブガイドに反映
+- 🟢 [Done] 低域・中域・高域のパラメトリックEQとAUv3オートメーション
+- 🟢 [Done] 低音域のエンドピンと床の接点による振動の減衰
+- 🟢 [Done] 弓と弦の振動で決まるウェーブガイドの立ち上がりと短いクリック防止処理
+- 🟢 [Done] 製作者をモチーフにした4つの胴鳴りモデルとAUv3切り替え
 - ⭕️ [Pending] 実機での発音レイテンシー、外部 MIDI 機器と DAW での試奏

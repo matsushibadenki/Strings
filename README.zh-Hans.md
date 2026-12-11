@@ -8,15 +8,29 @@ Strings 是一款适用于 macOS、iPhone 和 iPad 的弦乐音源。它既能�
 
 [音频示例](docs/strings-demo.wav) 依次展示弓奏和弦、拨奏、连奏、弓弦接触点的变化，以及不同力度的跳弓。
 连奏试听对比：[改进前](docs/audio/legato-before.wav)与[改进后](docs/audio/legato-after.wav)。两段使用相同的乐句和音色设置，均关闭混响。
-持续弓奏试听对比：[现有加法合成](docs/audio/bowed-additive.wav)与[早期波导录音](docs/audio/bowed-waveguide.wav)。两段使用相同的 8.11 秒乐句，关闭混响并匹配平均电平。约 6 秒起，在保持同一音符时改变弓压、弓速和接触点。首次使用时，持续弓奏和连奏默认采用波导。通过 Mac 的波形按钮或 iPhone、iPad 的音色设置关闭波导，即可切换到加法合成。切换从下一次起弓开始生效。合奏宽度影响各音区的立体声定位，弓根至弓尖的位置影响施加到弦上的压力与速度。
+持续弓奏试听对比：[现有加法合成](docs/audio/bowed-additive.wav)与[早期波导录音](docs/audio/bowed-waveguide.wav)。两段使用相同的 8.11 秒乐句，关闭混响并匹配平均电平。约 6 秒起，在保持同一音符时改变弓压、弓速和接触点。首次使用时，持续弓奏和连奏默认采用波导。通过 Mac 的波形按钮或 iPhone、iPad 的音色设置关闭波导，即可切换到加法合成。切换从下一个发音开始生效，也适用于拨弦。合奏宽度影响各音区的立体声定位，弓根至弓尖的位置影响施加到弦上的压力与速度。
 可试听[改进前](docs/audio/body-before.wav)和[改进后](docs/audio/body-after.wav)的琴体共鸣。两段使用同一乐句和音色设置，并关闭混响。乐句依次经过低、中、高音区，约六秒时开始跨音区连奏。
+可对比琴码与琴体双向耦合的[改进前](docs/audio/bridge-before.wav)和[改进后](docs/audio/bridge-after.wav)。两段使用相同的演奏数据和导出增益，并关闭混响。
+可对比加入音柱和低音梁[之前](docs/audio/soundpost-bass-bar-before.wav)与[之后](docs/audio/soundpost-bass-bar-after.wav)。两段使用上述琴码示例的同一乐句，关闭混响并使用相同的导出增益。
+可对比加入拉弦板与琴码后弦段共振[之前](docs/audio/tailpiece-afterlength-before.wav)与[之后](docs/audio/tailpiece-afterlength-after.wav)。两段使用琴码示例的同一乐句，关闭混响并使用相同的导出增益。
+可对比加入弦枕与指板反射模型[之前](docs/audio/nut-fingerboard-before.wav)与[之后](docs/audio/nut-fingerboard-after.wav)。两段使用包含空弦音和按弦音的同一乐句，关闭混响并使用相同的导出增益。
+拨弦波导试听对比：[改良前](docs/audio/pizzicato-waveguide-before.wav)与[改良后](docs/audio/pizzicato-waveguide-after.wav)。两段使用同一段九秒乐句，关闭混响并使用相同的导出增益。
+跳弓波导试听对比：[改良前](docs/audio/spiccato-waveguide-before.wav)与[改良后](docs/audio/spiccato-waveguide-after.wav)。两段均为同一段七秒乐句，包含不同力度的同音、重复音与和弦，关闭混响并使用相同的导出增益。
+同一乐句分别使用 [III 弦（G3）](docs/audio/fingering-string-iii.wav) 与 [II 弦（D4）](docs/audio/fingering-string-ii.wav) 演奏。包含弓奏与拨弦，关闭混响并使用相同的导出增益。
+试听对比：[普通弓奏](docs/audio/bowed-harmonics-normal.wav)与[轻触弦中点的泛音](docs/audio/bowed-harmonics-harmonic.wav)。两段音高与乐句相同，关闭混响并使用相同的导出增益。
+同一乐句的[普通弓奏](docs/audio/bowed-tremolo-normal.wav)和[颤弓](docs/audio/bowed-tremolo-tremolo.wav)试听，关闭混响并使用相同的导出增益。颤弓模式下，弓速旋钮控制往复速度。
+同一弓奏乐句的[无弱音器](docs/audio/sordino-off.wav)与[有弱音器](docs/audio/sordino-on.wav)对比，关闭混响并使用相同的导出增益。
+同一弓奏乐句的[关闭均衡器](docs/audio/equalizer-off.wav)与[开启默认均衡器](docs/audio/equalizer-on.wav)对比，关闭混响并使用相同的导出增益。
+同一乐句的[输出电平调整前](docs/audio/master-output-before.wav)与[调整后](docs/audio/master-output-after.wav)，以及[限制弓长前](docs/audio/bow-release-limit-before.wav)与[限制后](docs/audio/bow-release-limit-after.wav)试听。
 可试听[加法合成连奏](docs/audio/legato-additive.wav)与[波导连奏](docs/audio/legato-waveguide.wav)。两段沿用上方 7.45 秒的连奏乐句，均关闭混响并匹配均方根电平。同时启用**连奏**和**波导**后，换音时会保持弦振动与弓弦接触状态。
 
 ## 截图
 
-| macOS | iPhone 17e |
+| macOS 弦乐页面（日语） | macOS 效果页面（日语） |
 | --- | --- |
-| <img src="docs/screenshots/macos-zh-Hans.png" alt="简体中文的 Mac 版，含四个控制面板和 88 键迷你键盘" width="720"> | <img src="docs/screenshots/iphone-zh-Hans.png" alt="iPhone 演奏界面，键盘上方显示四个控制面板" width="220"> |
+| <img src="docs/screenshots/macos-ja.png" alt="带乐器模型和重置按钮的弦乐页面" width="480"> | <img src="docs/screenshots/macos-effects-ja.png" alt="显示均衡器、低通滤波器和混响的效果页面" width="480"> |
+
+[iPhone 17e（早期界面）](docs/screenshots/iphone-zh-Hans.png)
 
 ## 构建
 
@@ -61,10 +75,43 @@ AUv3 支持传统 MIDI 消息和宿主发送的 MIDI 1.0 UMP 事件列表。
 
 AUv3 会按宿主指定的采样数执行参数渐变，持续跨越渲染块。截止频率和共振的渐变值会逐采样应用到滤波器。
 
+弓奏时，琴码也会带动其他空弦，使接近空弦音高的成分产生共鸣。共鸣随基准音高变化，发声弦则根据 MIDI 音符估算。
+
+**琴弦**可选 IV（最低）至 I（最高）。琴弦设为自动时，**把位**优先选择接近所指定半音数的按弦位置。音符低于所选弦的空弦音时改用自动选弦。波导模式下从下一个发音开始生效。
+
+**三段参数均衡器**可分别调节低频、中频和高频的中心频率、增益（±12 dB）和 Q 值。默认在 145 Hz 提升 2.5 dB、410 Hz 提升 3 dB，高频为 0 dB。均衡处理位于混响之前。
+
+通过键盘上方的“弦乐”和“效果”选项卡切换参数面板。关闭均衡器会保留各频段的设置。
+
+弓奏即使持续按键或踩住延音踏板，每一弓最多持续 5.5 秒，随后琴弦、琴体和混响自然衰减。
+
+通过“弦乐”页面的乐器旋钮可选择标准、斯特拉迪瓦里、瓜奈里·德尔·杰苏、阿马蒂或瓜达尼尼。各模式基于琴体共鸣与衰减建模，尚未使用具体乐器的实测数据校准。
+
 ## 路线图
 
 - 🟢 [Done] 四种奏法、演奏与音色参数、MIDI 和 AUv3
 - 🟢 [Done] 英语、日语和简体中文界面
 - 🟢 [Done] AUv3 MIDI 事件列表，以及单声道输出和音符结束的自动验证
 - 🟢 [Done] AUv3 支持宿主指定的渐变时长，并自动验证跨块的截止频率与共振变化
+- 🟢 [Done] 弓奏时通过琴码激发空弦共鸣
+- 🟢 [Done] 弓弦接触处的扭转振动与按弦时的额外阻尼
+- 🟢 [Done] 尾绳的弹性与阻尼，以及拉弦板传回琴码的振动
+- 🟢 [Done] 各音区左右 f 形音孔的空气惯性与辐射特性
+- 🟢 [Done] 通过侧板弯曲耦合面板与背板振动
+- 🟢 [Done] 两个正交方向的弦振动及周期差产生的拍频
+- 🟢 [Done] 随弓压和接触位置变化的弓毛接触宽度
+- 🟢 [Done] 各根琴弦的内部损耗与随传播时间变化的衰减
+- 🟢 [Done] 由各弦刚度决定的泛音色散与基频延迟补偿
+- 🟢 [Done] 弓奏引起的琴弦挠曲、张力变化与轻微音高上扬
+- 🟢 [Done] 拨弦波导及其与琴码、琴体和空弦的振动耦合
+- 🟢 [Done] 与音高无关的琴体整体共鸣及经琴码返回的振动
+- 🟢 [Done] 模拟弓毛接触与回弹的跳弓波导
+- 🟢 [Done] 选弦与把位指定，以及各弦的音色与衰减差异
+- 🟢 [Done] 轻触弦中点的八度泛音
+- 🟢 [Done] 通过弓速反向与弓压变化模拟颤弓
+- 🟢 [Done] 在波导中模拟琴码弱音器的附加质量与阻尼
+- 🟢 [Done] 低、中、高三段参数均衡及 AUv3 自动化
+- 🟢 [Done] 低音区尾针与地面接触引起的机械阻尼
+- 🟢 [Done] 由弓弦振动决定的波导起音及短时防爆音渐入
+- 🟢 [Done] 四种以制琴师作品为灵感的琴体模型及 AUv3 切换
 - ⭕️ [Pending] 真机延迟测量、外接 MIDI 设备及 DAW 测试

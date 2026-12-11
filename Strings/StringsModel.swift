@@ -45,14 +45,27 @@ final class StringsModel {
         case .brightness: strings_dsp_set_brightness(handle, normalized)
         case .bowPosition: strings_dsp_set_bow_position(handle, normalized)
         case .legato: strings_dsp_set_legato(handle, value >= 0.5)
+        case .tremolo: strings_dsp_set_tremolo(handle, value >= 0.5)
         case .spiccato: strings_dsp_set_spiccato(handle, value >= 0.5)
         case .waveguide: strings_dsp_set_waveguide(handle, value >= 0.5)
+        case .instrument: strings_dsp_set_instrument(handle, UInt32(parameter.clamped(value)))
+        case .mute: strings_dsp_set_mute(handle, value >= 0.5)
+        case .harmonics: strings_dsp_set_harmonics(handle, value >= 0.5)
+        case .stringSelection: strings_dsp_set_string(handle, UInt32(parameter.clamped(value)))
+        case .fingerPosition: strings_dsp_set_position(handle, UInt32(parameter.clamped(value)))
+        case .eqEnabled: strings_dsp_set_eq_enabled(handle, value >= 0.5)
         case .filterEnabled: strings_dsp_set_filter_enabled(handle, value >= 0.5)
         case .filterSlope12: strings_dsp_set_filter_slope_12(handle, value >= 0.5)
         case .filterCutoff: strings_dsp_set_filter_cutoff(handle, value)
         case .filterResonance: strings_dsp_set_filter_resonance(handle, normalized)
+        case .lowEqFrequency, .lowEqGain, .lowEqQ, .midEqFrequency, .midEqGain, .midEqQ,
+             .highEqFrequency, .highEqGain, .highEqQ:
+            if let eqIndex = parameter.eqIndex { strings_dsp_set_eq(handle, eqIndex, value) }
+        case .volume:
+            // 100% remains unity gain. The range above it adds up to 6 dB.
+            strings_dsp_set_performance(handle, parameter.rawValue - PerformanceParameter.expression.rawValue, value / 100)
         case .expression, .vibrato, .bowBite, .legatoTransition, .bowPressure,
-             .body, .ensemble, .volume, .bowTravel, .tuning, .bowSpeed:
+             .body, .ensemble, .bowTravel, .tuning, .bowSpeed:
             // The Rust performance array begins at Expression.
             strings_dsp_set_performance(handle, parameter.rawValue - PerformanceParameter.expression.rawValue, normalized)
         }
@@ -67,6 +80,11 @@ final class StringsModel {
     }
 
     func automate(_ parameter: PerformanceParameter, value: Float) {
+        if let eqIndex = parameter.eqIndex {
+            strings_dsp_automate_eq(handle, eqIndex, value)
+            applied[Int(parameter.rawValue)] = value
+            return
+        }
         switch parameter {
         case .filterCutoff: strings_dsp_automate_filter_cutoff(handle, value)
         case .filterResonance: strings_dsp_automate_filter_resonance(handle, value / 100)

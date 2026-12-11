@@ -1,3 +1,7 @@
+// file:///Users/Shared/Program/Xcode/Strings/NativeEngine/src/lib.rs
+// lib.rs
+// Strings 物理モデリング・ハイブリッド音源のボイス管理、演奏パラメータ制御、ミキシング処理
+
 //! A sample-free string section with independent tuning and vibrato per desk.
 use std::f32::consts::TAU;
 
@@ -10,9 +14,9 @@ mod tests;
 mod waveguide;
 use body::BodyResonance;
 pub use ffi::*;
-use filter::LowPass;
+use filter::{LowPass, ParametricEq};
 use room::Room;
-use waveguide::Waveguide;
+use waveguide::{StringPosition, Waveguide};
 
 const VOICES: usize = 32;
 const PARTIALS: usize = 12;
@@ -24,6 +28,11 @@ const VIBRATO_DEPTH: [f32; 3] = [0.0027, 0.0038, 0.0031];
 const BOW_ENTRY_SECONDS: [f32; 3] = [0.004, 0.0, 0.009];
 
 // Normalized controls in AU address order from Expression through Bow Speed (5–15).
+const MASTER_VOLUME_INDEX: u32 = 7;
+// A held key or pedal can sustain only one bow stroke.
+const BOW_STROKE_SECONDS: f32 = 5.5;
+const MAX_RELEASE_SECONDS: f32 = 0.22;
+const OUTPUT_REFERENCE_GAIN: f32 = 4.0;
 const PERFORMANCE_DEFAULTS: [f32; 11] = [1.0, 1.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5];
 
 struct BowPerformance {
@@ -33,6 +42,7 @@ struct BowPerformance {
     spread: f32,
     travel: f32,
     tuning_ratio: f32,
+    speed: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -52,8 +62,11 @@ enum Articulation {
 #[derive(Clone, Copy)]
 struct Voice {
     note: u32,
+    string_position: StringPosition,
     gate: Gate,
     articulation: Articulation,
+    tremolo: bool,
+    tremolo_phase: f32,
     level: f32,
     peak: f32,
     frequency: f32,
@@ -73,6 +86,7 @@ struct Voice {
     bow_contact: f32,
     impact: f32,
     age: f32,
+    release_age: f32,
     friction_low: f32,
     friction_high: f32,
 }
@@ -80,8 +94,11 @@ struct Voice {
 impl Voice {
     const SILENT: Self = Self {
         note: 0,
+        string_position: StringPosition::DEFAULT,
         gate: Gate::Released,
         articulation: Articulation::Bowed,
+        tremolo: false,
+        tremolo_phase: 0.0,
         level: 0.0,
         peak: 0.0,
         frequency: 0.0,
@@ -101,6 +118,7 @@ impl Voice {
         bow_contact: 0.0,
         impact: 0.0,
         age: 0.0,
+        release_age: 0.0,
         friction_low: 0.0,
         friction_high: 0.0,
     };
@@ -149,7 +167,11 @@ impl Voice {
                 0.0
             },
             contact_time,
-            bow_contact: 1.0,
+            bow_contact: if articulation == Articulation::Spiccato {
+                0.0
+            } else {
+                1.0
+            },
             impact: 0.28 + 0.82 * velocity,
             ..Self::SILENT
         };
@@ -171,7 +193,13 @@ impl Voice {
         self.partials = partial_count(self.frequency, rate);
         for index in 0..self.partials {
             let hz = self.frequency * (index + 1) as f32;
-            let bridge = 1.0 + 0.32 / (1.0 + ((hz - 2550.0) / 900.0).powi(2));
+            let bridge_gain = if self.articulation == Articulation::Bowed {
+                // Leave more of the bridge-hill coloration to the radiating body.
+                0.10
+            } else {
+                0.32
+            };
+            let bridge = 1.0 + bridge_gain / (1.0 + ((hz - 2550.0) / 900.0).powi(2));
             self.weights[index] = self.excitation[index] * bridge;
         }
         // Fade the final partial before it crosses the cutoff during a glide.
@@ -180,8 +208,9 @@ impl Voice {
         self.last_partial_gain = fade * fade * (3.0 - 2.0 * fade);
     }
 
-    fn retune(&mut self, note: u32, rate: f32, transition: f32) {
+    fn retune(&mut self, note: u32, rate: f32, transition: f32, position: StringPosition) {
         self.note = note;
+        self.string_position = position;
         self.target_frequency = note_frequency(note);
         self.glide_frames = (rate * (0.004 + 0.048 * transition * transition)).round() as u32;
         self.glide_step = (self.target_frequency - self.frequency) / self.glide_frames as f32;
@@ -200,6 +229,14 @@ impl Voice {
         true
     }
 
+    fn tremolo_stroke(&mut self, speed: f32, inverse_rate: f32) -> f32 {
+        let stroke = (TAU * self.tremolo_phase).sin();
+        let rate = (4.0 + 4.0 * speed) * (1.0 + 0.04 * self.variation + 0.035 * stroke);
+        self.tremolo_phase += rate * inverse_rate;
+        self.tremolo_phase -= self.tremolo_phase.trunc();
+        stroke
+    }
+
     fn sample_waveguide(
         &mut self,
         guide: &mut Waveguide,
@@ -209,6 +246,7 @@ impl Voice {
         speed: f32,
         contact: f32,
         noise: f32,
+        bridge_return: [f32; 3],
         performance: &BowPerformance,
     ) -> [f32; 2] {
         let inverse_rate = rate.recip();
@@ -217,42 +255,218 @@ impl Voice {
         self.advance_glide();
         self.age += inverse_rate;
         if self.gate == Gate::Released {
-            // Lift the hair faster than the freely ringing string decays.
-            // Use the live pitch so a glide does not jump to a new release rate.
+            // Lift the hair faster than the freely ringing string decays so the
+            // string and body ring out naturally after the bow leaves.
             let loss = 1.0 - fast_release;
-            self.bow_contact *= 1.0 - 3.0 * loss;
+            self.bow_contact *= 1.0 - 3.2 * loss;
             let pitch = self.frequency / (330.0 + self.frequency);
-            self.level *= 1.0 - loss * (0.63 + 0.75 * pitch);
+            self.level *= 1.0 - loss * (0.42 + 0.58 * pitch);
         } else {
             self.level += (self.peak - self.level) * self.attack;
         }
-        let vibrato = (self.vibrato[1] * TAU).sin();
-        self.vibrato[1] += (VIBRATO_HZ[1] + 0.22 * self.variation) * inverse_rate;
+        let vibrato_main = (self.vibrato[1] * TAU).sin();
+        let vibrato_wander = (self.vibrato[0] * TAU).sin();
+        self.vibrato[1] +=
+            (VIBRATO_HZ[1] + 0.22 * self.variation + 0.35 * vibrato_wander) * inverse_rate;
         self.vibrato[1] -= self.vibrato[1].trunc();
+        self.vibrato[0] += (0.83 + 0.19 * self.variation) * inverse_rate;
+        self.vibrato[0] -= self.vibrato[0].trunc();
+        let vibrato = vibrato_main + 0.14 * vibrato_wander;
         let vibrato_entry = ((self.age - 0.065) * 3.3).clamp(0.0, 1.0);
-        let modulation = 1.0 + vibrato * vibrato_entry * VIBRATO_DEPTH[1] * performance.vibrato;
+        let vibrato_motion = vibrato * vibrato_entry * performance.vibrato;
+        let modulation = 1.0 + vibrato_motion * VIBRATO_DEPTH[1];
         let frequency = self.frequency * performance.tuning_ratio * modulation;
-        let acceleration = 1.0 + (self.age * 75.0).min(1.0) * (1.0 + performance.bite) * 3.0;
+
+        // Initial bow bite at onset followed by continuous frog-to-tip stroke breathing
+        // and subtle bow-turnaround dips on sustained notes.
+        let onset = (-self.age * 43.0).exp();
+        let bite_window = (1.0 - self.age / 0.065).max(0.0);
+        let bite = 0.5 + (performance.bite - 0.5) * bite_window * bite_window;
+        let bow_bite = 1.0 + (0.28 + 0.35 * bite) * onset * self.impact;
+        let (stroke_velocity, stroke_pressure, stroke_color) = if self.tremolo {
+            let stroke = self.tremolo_stroke(speed, inverse_rate);
+            let travel = stroke.abs();
+            // Keep the waves circulating through each change of direction.
+            // Hair load and brightness ease off as bow speed crosses zero.
+            (
+                stroke * (1.5 - 0.5 * travel),
+                0.70 + 0.30 * travel,
+                0.07 * travel - 0.045,
+            )
+        } else {
+            let stroke_hz = (0.38 + 0.24 * speed) * (1.0 + 0.08 * self.variation);
+            let stroke_angle = self.age * stroke_hz * TAU;
+            let stroke_wave = stroke_angle.cos();
+            let turnaround = stroke_angle.sin().abs();
+            let stroke_blend = ((self.age - 0.15) * 4.0).clamp(0.0, 1.0);
+            (
+                1.0 - stroke_blend * 0.26 * (1.0 - turnaround.powf(0.35)),
+                1.0 + stroke_blend * 0.08 * stroke_wave,
+                0.025 * stroke_blend * stroke_wave,
+            )
+        };
+
+        // The hair settles against the string as the stroke gathers speed.
+        let entry = (self.age * 75.0).min(1.0);
+        let entry_curve = entry * entry * (3.0 - 2.0 * entry);
+        let acceleration = 1.0 + entry_curve * (1.0 + bite) * 3.0;
         let bow_velocity = (0.72 * speed)
             * (1.0 - acceleration.recip())
             * (0.85 + 0.30 * self.impact)
             * (1.08 - 0.16 * performance.travel)
+            * stroke_velocity
+            * (1.0 + 0.025 * vibrato_motion)
+            * self.bow_contact.sqrt();
+        let pressure = (performance.pressure * (1.16 - 0.32 * performance.travel) * bow_bite)
+            .min(1.15)
+            * stroke_pressure
+            * (0.82 + 0.18 * entry_curve)
+            * (1.0 + 0.03 * vibrato_motion)
             * self.bow_contact;
-        let pressure =
-            (performance.pressure * (1.16 - 0.32 * performance.travel)).min(1.0) * self.bow_contact;
+        let dynamic_brightness =
+            (brightness + 0.07 * onset * self.impact + 0.035 * vibrato_motion + stroke_color
+                - 0.08 * (1.0 - self.bow_contact))
+                .clamp(0.0, 1.0);
+        let weights = BodyResonance::weights(self.frequency * performance.tuning_ratio);
+        let reflected = weights[0] * bridge_return[0]
+            + weights[1] * bridge_return[1]
+            + weights[2] * bridge_return[2];
+        let contact = guide.contact(self.string_position, contact, inverse_rate);
         let signal = guide.sample(
             rate / frequency,
             contact,
             bow_velocity,
             pressure,
+            dynamic_brightness,
+            inverse_rate,
+            noise,
+            reflected,
+            self.string_position,
+        );
+        let upper_weight =
+            1.0 + 0.18 * ((self.frequency - 330.0) / (self.frequency + 330.0)).max(0.0);
+        // Short alternating strokes transfer less energy than a sustained
+        // stroke. Match their nominal level while leaving each turn audible.
+        let stroke_gain = if self.tremolo { 2.65 } else { 1.0 };
+        let out = signal * self.level * (1.34 + 0.03 * vibrato_motion) * upper_weight * stroke_gain;
+        // Keep each register in a stable stereo position while the note glides.
+        let pitch_position = (self.frequency - 330.0) / (self.frequency + 330.0);
+        let pan = pitch_position * 0.28 * performance.spread;
+        [out * (1.0 - pan), out * (1.0 + pan)]
+    }
+
+    fn sample_spiccato_waveguide(
+        &mut self,
+        guide: &mut Waveguide,
+        rate: f32,
+        fast_release: f32,
+        brightness: f32,
+        speed: f32,
+        contact: f32,
+        noise: f32,
+        bridge_return: [f32; 3],
+        performance: &BowPerformance,
+    ) -> [f32; 2] {
+        let inverse_rate = rate.recip();
+        self.age += inverse_rate;
+        let phase = (self.age / self.contact_time).min(1.0);
+        let rebound = 1.0 - phase;
+        // The hair compresses briefly, then unloads as the bow rebounds.
+        // Peak compression comes early in the contact, before it lifts off.
+        if self.gate == Gate::Released {
+            self.level *= fast_release;
+        } else if phase < 1.0 {
+            self.level += (self.peak - self.level) * self.attack;
+        } else {
+            self.level *= 1.0 - self.natural_decay;
+            if self.level <= 0.000015 {
+                self.gate = Gate::Released;
+            }
+        }
+        if self.gate == Gate::Released {
+            self.bow_contact *= 1.0 - 4.0 * (1.0 - fast_release);
+        } else {
+            self.bow_contact = 9.48 * phase * rebound.powi(3);
+        }
+        let pressure = self.bow_contact
+            * self.impact
+            * (0.55 + 0.85 * performance.pressure)
+            * (0.92 + 0.24 * performance.bite)
+            * (1.14 - 0.28 * performance.travel);
+        let velocity = (0.26 + 0.45 * speed) * (0.65 + 0.45 * self.impact);
+        let frequency = self.frequency * performance.tuning_ratio;
+        let weights = BodyResonance::weights(frequency);
+        let reflected = weights[0] * bridge_return[0]
+            + weights[1] * bridge_return[1]
+            + weights[2] * bridge_return[2];
+        let contact = guide.contact(self.string_position, contact, inverse_rate);
+        let signal = guide.sample(
+            rate / frequency,
+            contact,
+            velocity,
+            pressure,
             brightness,
             inverse_rate,
             noise,
+            reflected,
+            self.string_position,
         );
-        let out = signal * self.level * 1.10;
-        // Keep each register in a stable stereo position while the note glides.
-        let pitch_position = (self.frequency - 330.0) / (self.frequency + 330.0);
-        let pan = pitch_position * 0.36 * performance.spread;
+        let pan = (self.frequency - 330.0) / (self.frequency + 330.0) * 0.28 * performance.spread;
+        // The brief friction pulse needs a higher radiation gain than a
+        // sustained stroke to match the instrument's other articulations.
+        let out = signal * self.level * 14.0;
+        [out * (1.0 - pan), out * (1.0 + pan)]
+    }
+
+    fn sample_plucked_waveguide(
+        &mut self,
+        guide: &mut Waveguide,
+        rate: f32,
+        fast_release: f32,
+        brightness: f32,
+        bridge_return: [f32; 3],
+        performance: &BowPerformance,
+    ) -> [f32; 2] {
+        let frequency = self.frequency * performance.tuning_ratio;
+        let period = rate / frequency;
+        let position = guide.contact(
+            self.string_position,
+            0.17 + 0.023 * self.variation,
+            rate.recip(),
+        );
+        if self.age == 0.0 {
+            guide.pluck(period, position);
+            self.level = self.peak;
+        }
+        self.age += rate.recip();
+        self.level *= if self.gate == Gate::Released {
+            fast_release
+        } else {
+            1.0 - self.natural_decay
+        };
+        if self.level <= 0.000015 {
+            self.gate = Gate::Released;
+        }
+
+        let weights = BodyResonance::weights(frequency);
+        let reflected = weights[0] * bridge_return[0]
+            + weights[1] * bridge_return[1]
+            + weights[2] * bridge_return[2];
+        let signal = guide.sample(
+            period,
+            position,
+            0.0,
+            0.0,
+            brightness,
+            rate.recip(),
+            0.0,
+            reflected,
+            self.string_position,
+        );
+        let pan = (self.frequency - 330.0) / (self.frequency + 330.0) * 0.28 * performance.spread;
+        // Match the output level of the triangular displacement to the legacy
+        // pizzicato, whose additive partials sum to a larger initial amplitude.
+        let out = 3.1 * signal * self.level;
         [out * (1.0 - pan), out * (1.0 + pan)]
     }
 
@@ -297,13 +511,23 @@ impl Voice {
         }
 
         let onset = (1.0 - self.age * 22.0).max(0.0);
+        let stroke = if self.tremolo {
+            self.tremolo_stroke(performance.speed, inverse_rate).abs()
+        } else {
+            1.0
+        };
         let tilt = if pizzicato {
             0.65 + 0.30 * brightness + 0.10 * (1.0 - self.age * 6.0).max(0.0)
         } else if spiccato {
             let contact = (1.0 - self.age / self.contact_time).max(0.0);
             0.66 + 0.23 * brightness + 0.08 * self.impact * contact
         } else {
-            0.67 + 0.29 * brightness - 0.07 * onset
+            // Bow speed and load shift the brightness as the stroke settles,
+            // independently of the amplitude envelope.
+            let settling = (self.age * 7.0).min(1.0);
+            let stroke_rate = 0.75 + 0.34 * self.variation.abs();
+            let stroke_color = (TAU * stroke_rate * self.age).sin() * 0.019 * settling;
+            0.69 + 0.24 * brightness - 0.075 * (1.0 - settling) + stroke_color
         };
         let vibrato_entry = ((self.age - 0.065) * 3.3).clamp(0.0, 1.0);
         let tilt = if pizzicato {
@@ -312,7 +536,8 @@ impl Voice {
             (tilt
                 + 0.14 * (performance.pressure - 0.5)
                 + 0.06 * (0.5 - performance.travel)
-                + 0.12 * (performance.bite - 0.5) * onset)
+                + 0.12 * (performance.bite - 0.5) * onset
+                - 0.12 * (1.0 - stroke))
                 .clamp(0.35, 1.0)
         };
         let mut amplitudes = [0.0; PARTIALS];
@@ -376,17 +601,24 @@ impl Voice {
             let impact = (1.0 - self.age * 85.0).max(0.0);
             friction * self.impact * impact
         } else {
-            friction * (0.044 + 0.048 * brightness + 0.55 * onset * onset)
+            friction * 0.55 * onset * onset
         };
         let air = if pizzicato {
             air
         } else {
-            air * (0.30 + 1.40 * performance.bite)
-                * (0.75 + 0.50 * performance.pressure)
-                * (1.20 - 0.40 * performance.travel)
+            air * 0.60 * (0.75 + 0.50 * performance.pressure) * (1.20 - 0.40 * performance.travel)
         };
-        let scale = self.level * if pizzicato { 1.44 } else { 0.64 };
-        [(out[0] + air) * scale, (out[1] + air) * scale]
+        let scale = self.level * (0.50 + 0.50 * stroke) * if pizzicato { 1.44 } else { 0.64 };
+        // Bite accents the pitched attack. It does not turn up the scrape.
+        let pitched_attack = if pizzicato {
+            1.0
+        } else {
+            1.0 + 0.36 * (performance.bite - 0.5) * onset
+        };
+        [
+            (out[0] * pitched_attack + air) * scale,
+            (out[1] * pitched_attack + air) * scale,
+        ]
     }
 }
 
@@ -415,10 +647,16 @@ pub struct StringsDSP {
     voices: [Voice; VOICES],
     waveguides: [Waveguide; VOICES],
     waveguide_enabled: bool,
+    harmonics: bool,
+    mute_enabled: bool,
+    mute_mix: f32,
+    selected_string: u8,
+    preferred_position: u8,
     rate: f32,
     sustain: bool,
     legato: bool,
     spiccato: bool,
+    tremolo: bool,
     legato_voice: Option<usize>,
     legato_keys: [u8; 128],
     legato_count: usize,
@@ -436,6 +674,11 @@ pub struct StringsDSP {
     room: Room,
     body: BodyResonance,
     low_pass: LowPass,
+    equalizer: ParametricEq,
+    ensemble_buffer: [Vec<f32>; 2],
+    ensemble_cursor: usize,
+    quiet_body: [f32; 2],
+    ensemble_phase: f32,
     performance: [f32; PERFORMANCE_DEFAULTS.len()],
     performance_targets: [f32; PERFORMANCE_DEFAULTS.len()],
     strike: u32,
@@ -457,10 +700,16 @@ impl StringsDSP {
                 std::array::from_fn(|_| Waveguide::new(length))
             },
             waveguide_enabled: true,
+            harmonics: false,
+            mute_enabled: false,
+            mute_mix: 0.0,
+            selected_string: 0,
+            preferred_position: 0,
             rate,
             sustain: false,
             legato: false,
             spiccato: false,
+            tremolo: false,
             legato_voice: None,
             legato_keys: [0; 128],
             legato_count: 0,
@@ -472,8 +721,8 @@ impl StringsDSP {
 
             brightness: 0.45,
             brightness_target: 0.45,
-            reverb: 0.30,
-            reverb_target: 0.30,
+            reverb: 0.0,
+            reverb_target: 0.0,
             expression: 1.0,
             expression_target: 1.0,
             control_smoothing: smoothing(rate, 0.018),
@@ -481,6 +730,14 @@ impl StringsDSP {
             room: Room::new(rate),
             body: BodyResonance::new(rate),
             low_pass: LowPass::new(rate),
+            equalizer: ParametricEq::new(rate),
+            ensemble_buffer: [
+                vec![0.0; (rate * 0.032).ceil() as usize + 4],
+                vec![0.0; (rate * 0.032).ceil() as usize + 4],
+            ],
+            ensemble_cursor: 0,
+            quiet_body: [0.0; 2],
+            ensemble_phase: 0.0,
             performance: PERFORMANCE_DEFAULTS,
             performance_targets: PERFORMANCE_DEFAULTS,
             strike: 0,
@@ -499,13 +756,16 @@ impl StringsDSP {
         } else {
             Articulation::Bowed
         };
-        let is_legato = self.legato && articulation == Articulation::Bowed;
+        let tremolo = self.tremolo && articulation == Articulation::Bowed;
+        let is_legato = self.legato && articulation == Articulation::Bowed && !tremolo;
         if is_legato {
             self.remove_legato_key(note);
             self.legato_keys[self.legato_count] = note as u8;
             self.legato_count += 1;
             if let Some(slot) = self.legato_voice {
-                self.voices[slot].retune(note, self.rate, self.performance_targets[3]);
+                let position =
+                    self.fingering(note, self.voices[slot].string_position.octave_harmonic);
+                self.voices[slot].retune(note, self.rate, self.performance_targets[3], position);
                 return;
             }
         }
@@ -547,7 +807,26 @@ impl StringsDSP {
         let seed = self.strike.wrapping_mul(0x9e37_79b9) ^ note.wrapping_mul(0x85eb_ca6b);
         let variation = ((seed >> 16) as f32 / 32767.5) - 1.0;
         self.voices[slot] = Voice::new(note, velocity.min(1.0), articulation, self.rate, variation);
-        self.waveguides[slot].start(self.waveguide_enabled && articulation == Articulation::Bowed);
+        self.voices[slot].tremolo = tremolo;
+        self.voices[slot].string_position = self.fingering(
+            note,
+            self.waveguide_enabled && self.harmonics && articulation == Articulation::Bowed,
+        );
+        if self.waveguide_enabled && articulation == Articulation::Bowed {
+            // The bow contact and string determine the audible rise. Keep
+            // only a short fade to suppress a click when a voice is assigned.
+            self.voices[slot].attack = smoothing(self.rate, 0.003);
+        }
+        self.waveguides[slot].start(self.waveguide_enabled);
+    }
+
+    fn fingering(&self, note: u32, harmonic: bool) -> StringPosition {
+        let harmonic = harmonic && note >= 21;
+        let string_note = if harmonic { note - 12 } else { note };
+        let mut position =
+            StringPosition::select(string_note, self.selected_string, self.preferred_position);
+        position.octave_harmonic = harmonic;
+        position
     }
 
     fn remove_legato_key(&mut self, note: u32) {
@@ -574,15 +853,27 @@ impl StringsDSP {
         }
     }
 
+    fn set_tremolo(&mut self, enabled: bool) {
+        if self.tremolo != enabled {
+            self.tremolo = enabled;
+            self.legato_voice = None;
+            self.legato_count = 0;
+        }
+    }
+
     fn note_off(&mut self, note: u32) {
         self.remove_legato_key(note);
         if let Some(slot) = self.legato_voice {
             if self.voices[slot].note == note {
                 if let Some(previous) = self.legato_keys[..self.legato_count].last() {
+                    let note = u32::from(*previous);
+                    let position =
+                        self.fingering(note, self.voices[slot].string_position.octave_harmonic);
                     self.voices[slot].retune(
-                        u32::from(*previous),
+                        note,
                         self.rate,
                         self.performance_targets[3],
+                        position,
                     );
                 } else {
                     self.legato_voice = None;
@@ -620,6 +911,12 @@ impl StringsDSP {
         self.room.clear();
         self.body.clear();
         self.low_pass.clear();
+        self.equalizer.clear();
+        for buf in &mut self.ensemble_buffer {
+            buf.fill(0.0);
+        }
+        self.ensemble_cursor = 0;
+        self.quiet_body = [0.0; 2];
     }
 
     fn render_frame(&mut self) -> [f32; 2] {
@@ -648,27 +945,74 @@ impl StringsDSP {
             spread,
             travel,
             tuning_ratio: (430.0 + 20.0 * tuning) / 440.0,
+            speed,
         };
 
-        let mut mix = [0.0; 2];
+        let mut additive_mix = [0.0; 2];
+        let mut waveguide_mix = [0.0; 2];
         let mut body_inputs = [[0.0; 2]; 3];
+        let mut bridge_forces = [0.0; 3];
+        let mut played_strings = [0; 3];
+        let bridge_return = self.body.bridge_reflections();
         let inverse_rate = self.rate.recip();
         let expression = expression * self.expression;
         let bow_gain = expression * expression;
         let bow_brightness = self.brightness * (0.68 + 0.32 * expression);
         let contact = 0.30 - 0.265 * self.bow_position;
-        for (voice, guide) in self.voices.iter_mut().zip(&mut self.waveguides) {
+        for (slot, (voice, guide)) in self.voices.iter_mut().zip(&mut self.waveguides).enumerate() {
             if voice.active() {
+                if voice.articulation == Articulation::Bowed
+                    && voice.gate != Gate::Released
+                    && voice.age >= BOW_STROKE_SECONDS
+                {
+                    voice.gate = Gate::Released;
+                    if self.legato_voice == Some(slot) {
+                        self.legato_voice = None;
+                        self.legato_count = 0;
+                    }
+                }
+                if voice.gate == Gate::Released {
+                    voice.release_age += inverse_rate;
+                    if voice.release_age >= MAX_RELEASE_SECONDS {
+                        // The string has faded below the voice gate by this
+                        // point. The body and room continue to ring on their own.
+                        voice.level = 0.0;
+                        continue;
+                    }
+                }
                 self.noise ^= self.noise << 13;
                 self.noise ^= self.noise >> 17;
                 self.noise ^= self.noise << 5;
                 let noise = self.noise as i32 as f32 * (1.0 / 2_147_483_648.0);
-                let (brightness, gain) = if voice.articulation == Articulation::Pizzicato {
-                    (self.brightness, expression)
-                } else {
-                    (bow_brightness, bow_gain)
+                let is_waveguide = guide.active;
+                let (brightness, gain) = match voice.articulation {
+                    Articulation::Pizzicato => (self.brightness, expression),
+                    Articulation::Bowed if is_waveguide => (bow_brightness, expression),
+                    _ => (bow_brightness, bow_gain),
                 };
-                let [left, right] = if guide.active {
+                let [left, right] = if is_waveguide && voice.articulation == Articulation::Pizzicato
+                {
+                    voice.sample_plucked_waveguide(
+                        guide,
+                        self.rate,
+                        self.fast_release,
+                        brightness,
+                        bridge_return,
+                        &performance,
+                    )
+                } else if is_waveguide && voice.articulation == Articulation::Spiccato {
+                    voice.sample_spiccato_waveguide(
+                        guide,
+                        self.rate,
+                        self.fast_release,
+                        brightness,
+                        speed,
+                        contact,
+                        noise,
+                        bridge_return,
+                        &performance,
+                    )
+                } else if is_waveguide {
                     voice.sample_waveguide(
                         guide,
                         self.rate,
@@ -677,6 +1021,7 @@ impl StringsDSP {
                         speed,
                         contact,
                         noise,
+                        bridge_return,
                         &performance,
                     )
                 } else {
@@ -690,27 +1035,121 @@ impl StringsDSP {
                     )
                 };
                 let [left, right] = [left * gain, right * gain];
-                mix[0] += left;
-                mix[1] += right;
+                if is_waveguide {
+                    waveguide_mix[0] += left;
+                    waveguide_mix[1] += right;
+                } else {
+                    // Blend the dry partials with the existing body radiation.
+                    // Keep contact attacks on the other articulations unchanged.
+                    let direct = if voice.articulation == Articulation::Bowed {
+                        1.0 - 0.24 * body_mix
+                    } else {
+                        1.0
+                    };
+                    additive_mix[0] += direct * left;
+                    additive_mix[1] += direct * right;
+                }
                 // Use the live frequency after stepping any legato pitch glide.
                 let weights = BodyResonance::weights(voice.frequency * performance.tuning_ratio);
-                for (input, weight) in body_inputs.iter_mut().zip(weights) {
-                    input[0] += left * weight;
-                    input[1] += right * weight;
+                for (register, weight) in weights.into_iter().enumerate() {
+                    if is_waveguide {
+                        bridge_forces[register] += (left + right) * 0.75 * weight;
+                        if weight > 0.0 && voice.gate != Gate::Released {
+                            // Approximate fingering by choosing the highest open
+                            // string that can play the MIDI note in each register.
+                            let string = voice.string_position;
+                            if register == string.register
+                                && voice.note >= body::OPEN_STRINGS[register][0]
+                            {
+                                played_strings[register] |= 1 << string.index;
+                            } else if let Some(index) = body::OPEN_STRINGS[register]
+                                .iter()
+                                .rposition(|&note| note <= voice.note)
+                            {
+                                played_strings[register] |= 1 << index;
+                            }
+                        }
+                    } else {
+                        let radiation = if voice.articulation == Articulation::Bowed {
+                            weight * 1.18
+                        } else {
+                            weight
+                        };
+                        body_inputs[register][0] += left * radiation;
+                        body_inputs[register][1] += right * radiation;
+                    }
                 }
             }
         }
 
-        for (direct, body) in mix.iter_mut().zip(self.body.render(body_inputs)) {
-            *direct += body * body_mix;
+        // Add subtle stereo desk ensemble width to the physical waveguide path when spread > 0.
+        let ens_len = self.ensemble_buffer[0].len();
+        self.ensemble_buffer[0][self.ensemble_cursor] = waveguide_mix[0];
+        self.ensemble_buffer[1][self.ensemble_cursor] = waveguide_mix[1];
+        self.ensemble_phase += 1.37 * inverse_rate;
+        if self.ensemble_phase >= 1.0 {
+            self.ensemble_phase -= 1.0;
         }
-        let [left, right] = self.room.render(self.low_pass.render(mix), self.reverb);
-        let limit = |sample: f32| {
-            let shaped = sample / (1.0 + 0.65 * sample.abs());
-            // Preserve the normal mix curve and reserve headroom for loud chords.
-            let excess = (shaped.abs() - 0.90).max(0.0);
-            shaped.signum() * (shaped.abs().min(0.90) + excess / (1.0 + 10.0 * excess))
+        let lfo_l = (self.ensemble_phase * TAU).sin();
+        let lfo_r = ((self.ensemble_phase + 0.37) * TAU).sin();
+        let tap_delay = |buf: &[f32], cursor: usize, delay: f32| -> f32 {
+            let whole = delay as usize;
+            let frac = delay - whole as f32;
+            let idx0 = (cursor + ens_len - whole) % ens_len;
+            let idx1 = (idx0 + ens_len - 1) % ens_len;
+            buf[idx0] + frac * (buf[idx1] - buf[idx0])
         };
-        [limit(left) * volume, limit(right) * volume]
+        let d_l = self.rate * (0.011 + 0.0014 * lfo_l);
+        let d_r = self.rate * (0.016 + 0.0016 * lfo_r);
+        let ens_l = tap_delay(&self.ensemble_buffer[1], self.ensemble_cursor, d_l);
+        let ens_r = tap_delay(&self.ensemble_buffer[0], self.ensemble_cursor, d_r);
+        self.ensemble_cursor = (self.ensemble_cursor + 1) % ens_len;
+
+        let ensemble_amount = 0.28 * spread;
+        let wg_l = waveguide_mix[0] + ens_l * ensemble_amount;
+        let wg_r = waveguide_mix[1] + ens_r * ensemble_amount;
+
+        // Attenuate raw waveguide piezo-like direct signal as body resonance increases,
+        // so acoustic body coloration dominates instead of sitting behind a raw buzz.
+        let mute_target = if self.mute_enabled { 1.0 } else { 0.0 };
+        self.mute_mix += (mute_target - self.mute_mix) * self.control_smoothing;
+        let waveguide_direct = (1.0 - 0.55 * body_mix) * (1.0 - 0.38 * self.mute_mix);
+        for (register, input) in body_inputs.iter_mut().enumerate() {
+            let feet = self.body.drive_bridge(
+                register,
+                bridge_forces[register],
+                played_strings[register],
+                performance.tuning_ratio,
+                self.mute_mix,
+            );
+            input[0] += feet[0];
+            input[1] += feet[1];
+        }
+        let body_out = self.body.render(body_inputs);
+        let mix = [
+            additive_mix[0] + wg_l * waveguide_direct + body_out[0] * body_mix,
+            additive_mix[1] + wg_r * waveguide_direct + body_out[1] * body_mix,
+        ];
+        let filtered = self.equalizer.render(self.low_pass.render(mix));
+        let [left, right] = self.room.render(filtered, self.reverb);
+        let boost = OUTPUT_REFERENCE_GAIN * volume.max(1.0);
+        let attenuation = volume.min(1.0);
+        // Gently preserve the body's low-mid presence at reduced listening levels.
+        let compensation = 0.38 * (1.0 - attenuation);
+        let output = |sample: f32, body: &mut f32| {
+            *body += (sample - *body) * (3_800.0 * inverse_rate);
+            let sample = sample + compensation * *body;
+            let shaped = sample / (1.0 + 0.65 * sample.abs());
+            // Calibrate the reference level before peak limiting. Keep volume attenuation after it.
+            let boosted = shaped * boost;
+            let excess = (boosted.abs() - 0.90).max(0.0);
+            boosted.signum()
+                * (boosted.abs().min(0.90) + excess / (1.0 + 10.0 * excess))
+                * attenuation
+        };
+        [
+            output(left, &mut self.quiet_body[0]),
+            output(right, &mut self.quiet_body[1]),
+        ]
     }
 }

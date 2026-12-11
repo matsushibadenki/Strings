@@ -18,6 +18,8 @@ struct StringsApp: App {
 }
 
 struct StringsView: View {
+    private static let defaultVelocity = 60.0
+
     @StateObject private var audio = StringsAudio()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
@@ -30,22 +32,26 @@ struct StringsView: View {
     @State private var midiKeys: Set<MIDIKey> = []
     @State private var midiSustainSources: Set<MIDIEndpointRef> = []
     @State private var midiExpressionSource: MIDIEndpointRef?
+    @State private var midiExpressionValue = 127
     @State private var midiPizzicatoSources: Set<MIDIEndpointRef> = []
     @State private var octave = 4
-    @State private var velocity = 60.0
+    @State private var velocity = Self.defaultVelocity
     @State private var sustain = false
     @State private var pizzicato = false
     @State private var touches: Set<Int> = []
     @State private var keyboardGeneration = 0
     @State private var accessibilityNotes: [Int: UUID] = [:]
     @State private var info = false
-    @State private var performanceValues = Dictionary(uniqueKeysWithValues: PerformanceParameter.allCases.filter { !$0.isSwitch || $0 == .filterEnabled || $0 == .filterSlope12 }.map { control in
-        let saved = UserDefaults.standard.object(forKey: control.preferencesKey) as? NSNumber
-        return (control, control.clamped(saved?.floatValue ?? control.defaultValue))
+    @State private var performanceValues = Dictionary(uniqueKeysWithValues: PerformanceParameter.allCases.filter(\.usesStandaloneParameterBinding).map { control in
+        let stored = UserDefaults.standard.object(forKey: control.preferencesKey)
+        let saved = (stored as? NSNumber)?.floatValue ?? (stored as? String).flatMap { Float($0) }
+        return (control, control.clamped(saved ?? control.defaultValue))
     })
     @AppStorage("waveguide") private var waveguide = true
     @AppStorage("legato") private var legato = false
     @AppStorage("spiccato") private var spiccato = false
+    @AppStorage("tremolo") private var tremolo = false
+    @State private var panelTab: PanelTab = .strings
     @State private var visibleNotes = 14
     var playsAudio = true
 
@@ -58,9 +64,10 @@ struct StringsView: View {
             #if os(macOS)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 6) {
-                    instrumentPanels
+                    if panelTab == .strings { instrumentPanels } else { effectPanels }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                panelTabs
                 keyboard(.full, labels: true, miniature: true)
                     .frame(height: 108)
                     .id(keyboardGeneration)
@@ -76,6 +83,7 @@ struct StringsView: View {
                     mobileKnobs
                     audioRetry
                     controls
+                    panelTabs
                     keyboard(KeyboardLayout(octave: octave, whiteCount: wide ? 14 : 7), labels: !compact)
                         .frame(height: min(270, max(compact ? 106 : 120, proxy.size.height * 0.29)))
                         .id(KeyWindow(octave: octave, wide: wide, generation: keyboardGeneration))
@@ -122,7 +130,7 @@ struct StringsView: View {
             audio.setPerformance(.waveguide, value: enabled ? 1 : 0)
         }
         .onChange(of: bowArticulation.wrappedValue, initial: true) { _, value in
-            audio.setBowing(value)
+            if demoTask == nil { audio.setBowing(value) }
         }
         #if os(macOS)
         .onChange(of: windowIsActive) { _, active in
@@ -198,7 +206,7 @@ struct StringsView: View {
 
     private var waveguideSwitch: some View {
         pedalToggle("waveform", label: "Waveguide", isOn: $waveguide)
-            .help(Text("Waveguide for sustained bowing and legato, starting with the next bow stroke."))
+            .help(Text("Uses the waveguide for bowing and pizzicato, starting with the next note."))
     }
 
     // The control travels in equal ratios while the saved and AU values are in Hz.
@@ -236,6 +244,36 @@ struct StringsView: View {
         )
     }
 
+    private enum PanelTab {
+        case strings, effects
+    }
+
+    private var panelTabs: some View {
+        HStack(spacing: 8) {
+            Picker("Parameter panels", selection: $panelTab) {
+                Text("Strings").tag(PanelTab.strings)
+                Text("Effects").tag(PanelTab.effects)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 264)
+            iconButton("arrow.counterclockwise", label: "Reset parameters",
+                       help: "Restore the instrument and effect controls to their defaults.",
+                       action: resetParameters)
+            #if os(macOS)
+            Spacer(minLength: 8)
+            if audio.unavailable {
+                iconButton("speaker.slash", label: "Retry audio") { audio.start() }
+            } else {
+                demoButton
+            }
+            iconButton("stop.circle", label: "Stop all sound", action: stopAllSound)
+                .keyboardShortcut(.escape, modifiers: [])
+            infoButton
+            #endif
+        }
+    }
+
     private func panel<Content: View>(_ title: LocalizedStringKey,
                                        @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -271,20 +309,17 @@ struct StringsView: View {
 
     private var mobilePanels: some View {
         VStack(alignment: .leading, spacing: 6) {
-            panel("Body and space") {
-                mobileGrid {
-                    bodyKnobs
-                    outputKnobs
+            if panelTab == .strings {
+                panel("Body and space") {
+                    mobileGrid {
+                        bodyKnobs
+                        outputKnobs
+                    }
                 }
+                articulationPanel
+            } else {
+                effectPanels
             }
-            panel("Bow and expression") {
-                mobileGrid {
-                    articulationKnobs
-                    bowKnobs
-                    waveguideSwitch
-                }
-            }
-            filterPanel
         }
     }
 
@@ -299,32 +334,167 @@ struct StringsView: View {
             HStack(spacing: 3) { bodyKnobs }
             HStack(spacing: 3) { outputKnobs }
         }
-        panel("Bow and expression") {
-            HStack(spacing: 3) { articulationKnobs }
-            HStack(spacing: 3) { bowKnobs }
-        }
-        filterPanel
+        articulationPanel
         panel("Performance") {
             HStack(spacing: 3) {
                 sustainSwitch
-                pizzicatoSwitch
-            }
-            HStack(spacing: 3) {
                 waveguideSwitch
-                iconButton("stop.circle", label: "Stop all sound", action: stopAllSound)
-                    .keyboardShortcut(.escape, modifiers: [])
-            }
-            HStack(spacing: 3) {
-                if audio.unavailable {
-                    iconButton("speaker.slash", label: "Retry audio") { audio.start() }
-                } else {
-                    demoButton
-                }
-                infoButton
             }
         }
     }
     #endif
+
+    private var articulationPanel: some View {
+        panel("Articulation") {
+            #if os(macOS)
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 6) {
+                    bowGroup
+                    expressionGroup
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    attackGroup
+                    stringsGroup
+                }
+            }
+            #else
+            attackGroup
+            bowGroup
+            stringsGroup
+            expressionGroup
+            #endif
+        }
+    }
+
+    private var bowGroup: some View {
+        controlGroup("Bow") { bowKnobs }
+    }
+
+    private var attackGroup: some View {
+        controlGroup("Playing style") {
+            bowingKnob
+            performanceKnob("Transition", parameter: .legatoTransition)
+            pizzicatoSwitch
+        }
+    }
+
+    private var stringsGroup: some View {
+        controlGroup("Strings and bridge") {
+            stringKnob
+            fingerPositionKnob
+            harmonicsSwitch
+            muteSwitch
+            #if os(iOS)
+            waveguideSwitch
+            #endif
+        }
+    }
+
+    private var expressionGroup: some View {
+        controlGroup("Dynamics and expression") {
+            RotaryKnob(title: "Velocity", label: "Velocity", value: $velocity,
+                       defaultValue: Self.defaultVelocity, range: 5...100)
+            performanceKnob("Expr.", parameter: .expression)
+            performanceKnob("Vibrato", parameter: .vibrato)
+        }
+    }
+
+    private func controlGroup<Content: View>(_ title: LocalizedStringKey,
+                                              @ViewBuilder content: () -> Content) -> some View {
+        panel(title) {
+            #if os(macOS)
+            HStack(spacing: 3, content: content)
+            #else
+            mobileGrid(content: content)
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private var effectPanels: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 6) {
+                filterPanel
+                reverbPanel
+            }
+            equalizerPanels
+        }
+        #else
+        filterPanel
+        reverbPanel
+        equalizerPanels
+        #endif
+    }
+
+    private var reverbPanel: some View {
+        panel("Space") {
+            performanceKnob("Reverb", parameter: .roomReverb)
+        }
+    }
+
+    private var equalizerSwitch: some View {
+        pedalToggle("slider.horizontal.3", label: "Equalizer", isOn: performanceSwitch(.eqEnabled))
+            .help(Text("Turn the equalizer on or off."))
+    }
+
+    private var equalizerPanels: some View {
+        panel("Equalizer") {
+            #if os(macOS)
+            HStack(alignment: .center, spacing: 8) {
+                equalizerSwitch
+                equalizerBands
+            }
+            #else
+            VStack(alignment: .leading, spacing: 6) {
+                equalizerSwitch
+                equalizerBands
+            }
+            #endif
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var equalizerBands: some View {
+        equalizerBand("Low EQ", frequency: .lowEqFrequency, gain: .lowEqGain, q: .lowEqQ)
+        equalizerBand("Mid EQ", frequency: .midEqFrequency, gain: .midEqGain, q: .midEqQ)
+        equalizerBand("High EQ", frequency: .highEqFrequency, gain: .highEqGain, q: .highEqQ)
+    }
+
+    private func equalizerBand(_ title: LocalizedStringKey, frequency: PerformanceParameter,
+                               gain: PerformanceParameter, q: PerformanceParameter) -> some View {
+        panel(title) {
+            HStack(spacing: 3) {
+                equalizerKnob("Freq.", parameter: frequency)
+                equalizerKnob("Gain", parameter: gain)
+                equalizerKnob("Q", parameter: q)
+            }
+        }
+    }
+
+    private func equalizerKnob(_ title: LocalizedStringKey, parameter: PerformanceParameter) -> some View {
+        let value = performanceBinding(parameter)
+        let label = LocalizedStringKey(parameter.label)
+        let minimum = Double(parameter.range.lowerBound)
+        let maximum = Double(parameter.range.upperBound)
+        if parameter.usesHertz {
+            let ratio = log(maximum / minimum)
+            let knob = Binding(
+                get: { 100 * log(value.wrappedValue / minimum) / ratio },
+                set: { value.wrappedValue = (minimum * exp(ratio * $0 / 100)).rounded() }
+            )
+            return RotaryKnob(title: title, label: label, value: knob,
+                              defaultValue: 100 * log(Double(parameter.defaultValue) / minimum) / ratio,
+                              step: 0.1,
+                              readoutOverride: value.wrappedValue.formatted(.number.precision(.fractionLength(0))) + " Hz")
+        }
+        let formatted = value.wrappedValue.formatted(.number.precision(.fractionLength(0...2)))
+        return RotaryKnob(title: title, label: label, value: value, defaultValue: Double(parameter.defaultValue),
+                          range: minimum...maximum, step: parameter.usesDecibels ? 0.1 : 0.05,
+                          adjustmentStep: parameter.usesDecibels ? 0.5 : 0.1,
+                          readoutOverride: parameter.usesDecibels ? formatted + " dB" : formatted)
+    }
 
     private var filterPanel: some View {
         panel("Filter") {
@@ -363,18 +533,17 @@ struct StringsView: View {
     @ViewBuilder
     private var outputKnobs: some View {
         performanceKnob("Brightness", parameter: .brightness)
-        performanceKnob("Reverb", parameter: .roomReverb)
         performanceKnob("Tuning", parameter: .tuning)
+        instrumentKnob
     }
 
-    @ViewBuilder
-    private var articulationKnobs: some View {
-        bowingKnob
-        RotaryKnob(title: "Velocity", label: "Velocity", value: $velocity,
-                   defaultValue: 60, range: 5...100)
-        performanceKnob("Expr.", parameter: .expression)
-        performanceKnob("Vibrato", parameter: .vibrato)
-        performanceKnob("Transition", parameter: .legatoTransition)
+    private var instrumentKnob: some View {
+        let value = performanceBinding(.instrument)
+        let model = InstrumentModel(rawValue: Int(value.wrappedValue)) ?? .original
+        return RotaryKnob(title: "Instrument", label: "Instrument model", value: value,
+                          defaultValue: 0, range: 0...4, dragDistance: 110,
+                          adjustmentStep: 1, choice: LocalizedStringKey(model.shortLabel))
+            .help(Text(LocalizedStringKey(model.label)))
     }
 
     @ViewBuilder
@@ -384,7 +553,7 @@ struct StringsView: View {
         performanceKnob("Contact", parameter: .bowPosition, label: "Bow position (fingerboard to bridge)")
         performanceKnob("Bow stroke", parameter: .bowTravel)
         performanceKnob("Bow speed", parameter: .bowSpeed)
-            .disabled(!waveguide || bowArticulation.wrappedValue == .spiccato)
+            .disabled(!waveguide)
     }
 
     @ViewBuilder
@@ -418,8 +587,40 @@ struct StringsView: View {
             }
         )
         return RotaryKnob(title: "Bowing", label: "Bowing", value: choice, defaultValue: 0,
-                          range: 0...2, dragDistance: 60, adjustmentStep: 1,
+                          range: 0...3, dragDistance: 75, adjustmentStep: 1,
                           choice: articulation.wrappedValue.label)
+    }
+
+    private var muteSwitch: some View {
+        pedalToggle("speaker.wave.1", label: "Sordino", isOn: performanceSwitch(.mute))
+            .disabled(!waveguide)
+            .help(Text("Attach a mute to the bridge to soften the sound."))
+    }
+
+    private var harmonicsSwitch: some View {
+        pedalToggle("sparkle", label: "Harmonics", isOn: performanceSwitch(.harmonics))
+            .disabled(!waveguide)
+            .help(Text("Use a light midpoint touch for bowed harmonics on the next note."))
+    }
+
+    private var stringKnob: some View {
+        let value = performanceBinding(.stringSelection)
+        let choices: [LocalizedStringKey] = ["Auto", "IV", "III", "II", "I"]
+        return RotaryKnob(title: "String", label: "String selection", value: value, defaultValue: 0,
+                          range: 0...4, dragDistance: 90, adjustmentStep: 1,
+                          choice: choices[Int(value.wrappedValue)])
+            .disabled(!waveguide)
+            .help(Text("Choose a string from IV (lowest) to I (highest). Auto follows the finger position setting."))
+    }
+
+    private var fingerPositionKnob: some View {
+        let value = performanceBinding(.fingerPosition)
+        let position = Int(value.wrappedValue)
+        return RotaryKnob(title: "Position", label: "Finger position", value: value, defaultValue: 0,
+                          range: 0...12, dragDistance: 125, adjustmentStep: 1,
+                          choice: position == 0 ? "Auto" : nil, readoutOverride: "+\(position)")
+            .disabled(!waveguide)
+            .help(Text("With String set to Auto, prefer this many semitones above an open string."))
     }
 
     private func performanceKnob(_ title: LocalizedStringKey, parameter: PerformanceParameter,
@@ -435,11 +636,13 @@ struct StringsView: View {
         Binding(
             get: {
                 if spiccato { return .spiccato }
+                if tremolo { return .tremolo }
                 return legato ? .legato : .sustained
             },
             set: { option in
                 legato = option == .legato
                 spiccato = option == .spiccato
+                tremolo = option == .tremolo
             }
         )
     }
@@ -447,13 +650,32 @@ struct StringsView: View {
     private func performanceBinding(_ parameter: PerformanceParameter) -> Binding<Double> {
         Binding(
             get: { Double(performanceValues[parameter] ?? parameter.defaultValue) },
-            set: { value in
-                let value = parameter.clamped(Float(value))
-                performanceValues[parameter] = value
-                UserDefaults.standard.set(value, forKey: parameter.preferencesKey)
-                audio.setPerformance(parameter, value: value)
-            }
+            set: { setPerformanceValue(parameter, value: Float($0)) }
         )
+    }
+
+    private func setPerformanceValue(_ parameter: PerformanceParameter, value: Float) {
+        let value = parameter.clamped(value)
+        performanceValues[parameter] = value
+        UserDefaults.standard.set(value, forKey: parameter.preferencesKey)
+        audio.setPerformance(parameter, value: value)
+    }
+
+    private func resetParameters() {
+        stopDemo()
+        for parameter in PerformanceParameter.allCases where parameter.usesStandaloneParameterBinding {
+            setPerformanceValue(parameter, value: parameter.defaultValue)
+        }
+        waveguide = PerformanceParameter.waveguide.defaultValue >= 0.5
+        legato = PerformanceParameter.legato.defaultValue >= 0.5
+        spiccato = PerformanceParameter.spiccato.defaultValue >= 0.5
+        tremolo = PerformanceParameter.tremolo.defaultValue >= 0.5
+        audio.setPerformance(.waveguide, value: PerformanceParameter.waveguide.defaultValue)
+        audio.setBowing(bowArticulation.wrappedValue)
+        velocity = Self.defaultVelocity
+        pizzicato = false
+        sustain = false
+        updateSustain()
     }
 
     private var maximumOctave: Int { visibleNotes == 14 ? 6 : 7 }
@@ -465,7 +687,6 @@ struct StringsView: View {
                 HStack(spacing: 3) {
                     octaveControls
                     sustainSwitch
-                    pizzicatoSwitch
                     demoButton
                     iconButton("stop.circle", label: "Stop all sound", action: stopAllSound)
                     infoButton
@@ -474,7 +695,6 @@ struct StringsView: View {
                     HStack(spacing: 3) {
                         octaveControls
                         sustainSwitch
-                        pizzicatoSwitch
                     }
                     HStack(spacing: 3) {
                         demoButton
@@ -558,26 +778,34 @@ struct StringsView: View {
     }
 
     private func playDemo() {
+        let plucked = pizzicato || !midiPizzicatoSources.isEmpty
+        let articulation = bowArticulation.wrappedValue
         stopAllSound()
+        // The score has independent inner voices. The live legato mode is monophonic.
+        audio.setBowing(articulation == .legato ? .sustained : articulation)
         let clock = ContinuousClock()
         let start = clock.now
         demoTask = Task { @MainActor in
             do {
                 for event in clairDeLune {
-                    try await clock.sleep(until: start.advanced(by: .milliseconds(event.beat * 270)))
+                    try await clock.sleep(until: start.advanced(by: .milliseconds(event.time)))
                     try Task.checkCancellation()
-                    let next = Set(event.notes)
-                    for note in demoNotes.subtracting(next).sorted() {
+                    switch event.action {
+                    case let .play(note, velocity):
+                        audio.midiNoteOn(note, velocity: velocity, pizzicato: plucked)
+                        demoNotes.insert(note)
+                    case let .release(note):
                         audio.noteOff(note)
+                        demoNotes.remove(note)
+                    case let .expression(value):
+                        audio.midiExpression(value)
                     }
-                    for note in event.notes where !demoNotes.contains(note) {
-                        audio.noteOn(note, velocity: event.velocity,
-                                     pizzicato: pizzicato || !midiPizzicatoSources.isEmpty)
-                    }
-                    demoNotes = next
                 }
+                // Let the final release decay at the written expression level.
+                try await clock.sleep(until: start.advanced(by: .milliseconds((clairDeLune.last?.time ?? 0) + 180)))
+                try Task.checkCancellation()
                 demoTask = nil
-                updateSustain()
+                restoreDemoControls()
             } catch {
                 // The caller already cleared the visible notes and stopped the demo.
             }
@@ -590,6 +818,12 @@ struct StringsView: View {
         self.demoTask = nil
         demoNotes.removeAll()
         audio.releaseAll()
+        restoreDemoControls()
+    }
+
+    private func restoreDemoControls() {
+        audio.setBowing(bowArticulation.wrappedValue)
+        audio.midiExpression(midiExpressionValue)
         updateSustain()
     }
 
@@ -626,6 +860,7 @@ struct StringsView: View {
         midiSustainSources.removeAll()
         midiPizzicatoSources.removeAll()
         midiExpressionSource = nil
+        midiExpressionValue = 127
         sustain = false
         keyboardGeneration += 1
         audio.releaseAll()
@@ -665,7 +900,8 @@ struct StringsView: View {
             updateSustain()
         case let .expression(value):
             midiExpressionSource = source
-            audio.midiExpression(value)
+            midiExpressionValue = value
+            if demoTask == nil { audio.midiExpression(value) }
         case let .pizzicato(down):
             if down { midiPizzicatoSources.insert(source) } else { midiPizzicatoSources.remove(source) }
         case .panic:
@@ -680,7 +916,8 @@ struct StringsView: View {
         midiSustainSources.remove(source)
         if midiExpressionSource == source {
             midiExpressionSource = nil
-            audio.midiExpression(127)
+            midiExpressionValue = 127
+            if demoTask == nil { audio.midiExpression(127) }
         }
         midiPizzicatoSources.remove(source)
         updateSustain()
@@ -761,6 +998,7 @@ private struct RotaryKnob: View {
     #endif
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
     let title: LocalizedStringKey
     let label: LocalizedStringKey
     @Binding var value: Double
@@ -790,17 +1028,21 @@ private struct RotaryKnob: View {
         VStack(spacing: 1) {
             Text(title)
                 .font(SynthControlFinish.legend)
-                .foregroundStyle(SynthControlFinish.ink)
+                .foregroundStyle(SynthControlFinish.ink.opacity(enabled ? 1 : 0.62))
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
             knob
+                .opacity(enabled ? 1 : 0.40)
             readout
                 .lineLimit(1)
                 .font(SynthControlFinish.legend.monospacedDigit())
-                .foregroundStyle(SynthControlFinish.muted)
+                .foregroundStyle(SynthControlFinish.muted.opacity(enabled ? 1 : 0.68))
                 .minimumScaleFactor(0.8)
         }
         .frame(width: Self.cellWidth)
+        .onChange(of: enabled) { _, newValue in
+            if !newValue { dragStart = nil }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(label))
         .accessibilityValue(readout)
@@ -854,17 +1096,20 @@ private struct RotaryKnob: View {
         .contentShape(Rectangle())
         .highPriorityGesture(DragGesture(minimumDistance: 3)
             .onChanged { event in
+                guard enabled else { return }
                 if dragStart == nil { dragStart = value }
                 adjust(to: (dragStart ?? value) - event.translation.height * (span / dragDistance))
             }
             .onEnded { _ in dragStart = nil })
         .simultaneousGesture(TapGesture(count: 2).onEnded {
+            guard enabled else { return }
             dragStart = nil
             value = defaultValue
         })
     }
 
     private func adjust(to value: Double) {
+        guard enabled else { return }
         let rounded = range.lowerBound + ((value - range.lowerBound) / step).rounded() * step
         self.value = min(range.upperBound, max(range.lowerBound, rounded))
     }
@@ -876,23 +1121,74 @@ private extension BowArticulation {
         case .sustained: "Sustained"
         case .legato: "Legato"
         case .spiccato: "Spiccato"
+        case .tremolo: "Tremolo"
         }
     }
 }
 
 // First four measures of Debussy's Clair de lune, arranged for a short string demo.
 // Source: Mutopia 1778, transcribed by Keith OHara from the 1905 Fromont edition (public domain).
-private let clairDeLune: [(beat: Int, notes: [Int], velocity: Int)] = [
-    (1, [65, 68], 52), (2, [65, 68, 77, 80], 61), (6, [65, 68, 73, 77], 55),
-    (9, [66, 69, 73, 77], 49), (10, [66, 69, 72, 75], 54),
-    (11, [66, 69, 73, 77], 56), (12, [66, 69, 72, 75], 51),
-    (18, [65, 68, 72, 75], 49), (19, [65, 68, 70, 73], 53),
-    (20, [65, 68, 72, 75], 56), (21, [65, 68, 70, 73], 56),
-    (23, [65, 68, 70, 77], 60), (26, [65, 68, 70, 73], 54),
-    (27, [63, 66, 70, 73], 50), (28, [63, 66, 68, 72], 53),
-    (29, [63, 66, 70, 73], 54), (30, [63, 66, 68, 72], 49),
-    (36, [], 0),
-]
+private struct DemoEvent {
+    enum Action {
+        case play(note: Int, velocity: Int)
+        case release(Int)
+        case expression(Int)
+    }
+
+    let time: Int
+    let action: Action
+}
+
+private let clairDeLune: [DemoEvent] = {
+    // Rubato is written into the attacks. The top voice follows its own bow
+    // shape while common chord tones can continue over the harmonic change.
+    let score: [(time: Int, notes: [Int], velocity: Int, breath: Bool)] = [
+        (295, [65, 68], 62, false), (555, [65, 68, 77, 80], 74, false),
+        (1650, [65, 68, 73, 77], 68, false), (2460, [66, 69, 73, 77], 61, false),
+        (2715, [66, 69, 72, 75], 65, false), (2970, [66, 69, 73, 77], 69, false),
+        (3240, [66, 69, 72, 75], 62, false), (5020, [65, 68, 72, 75], 60, true),
+        (5270, [65, 68, 70, 73], 64, false), (5525, [65, 68, 72, 75], 68, false),
+        (5790, [65, 68, 70, 73], 70, false), (6335, [65, 68, 70, 77], 75, false),
+        (7155, [65, 68, 70, 73], 65, false), (7480, [63, 66, 70, 73], 62, true),
+        (7730, [63, 66, 68, 72], 64, false), (8000, [63, 66, 70, 73], 66, false),
+        (8305, [63, 66, 68, 72], 57, false),
+    ]
+    let expression: [(time: Int, value: Int)] = [
+        (0, 72), (560, 93), (1300, 105), (2360, 82), (2970, 99),
+        (3590, 90), (4910, 60), (5380, 83), (6390, 108), (7080, 86),
+        (7420, 69), (7990, 90), (8550, 75), (9640, 39), (10030, 26),
+    ]
+    var events: [DemoEvent] = []
+    var held: Set<Int> = []
+    for chord in score {
+        let next = Set(chord.notes)
+        let released = chord.breath ? held : held.subtracting(next)
+        for note in released.sorted() {
+            events.append(DemoEvent(time: chord.time + (chord.breath ? -85 : 28), action: .release(note)))
+        }
+        held.subtract(released)
+        for (index, note) in chord.notes.enumerated() where !held.contains(note) {
+            let melody = index == chord.notes.count - 1
+            events.append(DemoEvent(
+                time: chord.time + index * 9,
+                action: .play(note: note, velocity: chord.velocity + (melody ? 7 : -7))
+            ))
+        }
+        held = next
+    }
+    for (index, note) in held.sorted(by: >).enumerated() {
+        events.append(DemoEvent(time: 10060 + index * 13, action: .release(note)))
+    }
+    for (start, end) in zip(expression, expression.dropFirst()) {
+        for time in stride(from: start.time, to: end.time, by: 24) {
+            let progress = Double(time - start.time) / Double(end.time - start.time)
+            let value = start.value + Int((Double(end.value - start.value) * progress).rounded())
+            events.append(DemoEvent(time: time, action: .expression(value)))
+        }
+    }
+    events.append(DemoEvent(time: 10030, action: .expression(26)))
+    return events.sorted { $0.time < $1.time }
+}()
 
 private struct MIDIKey: Hashable {
     let source: MIDIEndpointRef

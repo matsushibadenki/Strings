@@ -1,5 +1,5 @@
 //! C entry points shared by the standalone instrument and the Audio Unit.
-use super::StringsDSP;
+use super::{StringsDSP, MASTER_VOLUME_INDEX};
 
 fn set_unit_value(target: &mut f32, value: f32) {
     if value.is_finite() {
@@ -81,8 +81,59 @@ pub unsafe extern "C" fn strings_dsp_set_expression(dsp: *mut StringsDSP, amount
 #[no_mangle]
 pub unsafe extern "C" fn strings_dsp_set_performance(dsp: *mut StringsDSP, index: u32, value: f32) {
     if let Some(target) = (*dsp).performance_targets.get_mut(index as usize) {
-        set_unit_value(target, value);
+        if index == MASTER_VOLUME_INDEX {
+            if value.is_finite() {
+                *target = value.clamp(0.0, 2.0);
+            }
+        } else {
+            set_unit_value(target, value);
+        }
     }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_set_string(dsp: *mut StringsDSP, value: u32) {
+    (*dsp).selected_string = value.min(4) as u8;
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_set_instrument(dsp: *mut StringsDSP, index: u32) {
+    (*dsp).body.set_instrument(index as usize);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_set_mute(dsp: *mut StringsDSP, enabled: bool) {
+    (*dsp).mute_enabled = enabled;
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_set_tremolo(dsp: *mut StringsDSP, enabled: bool) {
+    (*dsp).set_tremolo(enabled);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_set_harmonics(dsp: *mut StringsDSP, enabled: bool) {
+    (*dsp).harmonics = enabled;
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_set_position(dsp: *mut StringsDSP, value: u32) {
+    (*dsp).preferred_position = value.min(12) as u8;
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_set_eq_enabled(dsp: *mut StringsDSP, enabled: bool) {
+    (*dsp).equalizer.set_enabled(enabled);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_set_eq(dsp: *mut StringsDSP, index: u32, value: f32) {
+    (*dsp).equalizer.set(index as usize, value);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn strings_dsp_automate_eq(dsp: *mut StringsDSP, index: u32, value: f32) {
+    (*dsp).equalizer.automate(index as usize, value);
 }
 
 #[no_mangle]

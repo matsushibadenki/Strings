@@ -1,4 +1,4 @@
-//! Stereo 12 and 24 dB/oct low-pass with topology-preserving state-variable sections.
+//! Stereo low-pass and parametric EQ with topology-preserving state-variable sections.
 
 use super::smoothing;
 use std::f32::consts::PI;
@@ -12,11 +12,142 @@ struct Section {
 
 impl Section {
     fn low_pass(&mut self, input: f32, g: f32, normalization: f32) -> f32 {
+        self.process(input, g, normalization).1
+    }
+
+    fn process(&mut self, input: f32, g: f32, normalization: f32) -> (f32, f32) {
         let [band, low] = self.integrators;
         let band_out = (band + g * (input - low)) * normalization;
         let low_out = low + g * band_out;
         self.integrators = [2.0 * band_out - band, 2.0 * low_out - low];
-        low_out
+        (band_out, low_out)
+    }
+}
+
+// Frequency in Hz, gain in dB, and Q for the low, mid, and high bands.
+const EQ_DEFAULTS: [[f32; 3]; 3] = [[145.0, 2.5, 0.75], [410.0, 3.0, 0.9], [4_800.0, 0.0, 1.0]];
+const EQ_FREQUENCIES: [[f32; 2]; 3] = [[30.0, 350.0], [150.0, 4_000.0], [1_800.0, 16_000.0]];
+
+struct PeakBand {
+    parameters: [f32; 3],
+    target: [f32; 3],
+    coefficients: [f32; 3],
+    channels: [Section; 2],
+}
+
+impl PeakBand {
+    fn coefficients(rate: f32, [frequency, gain, q]: [f32; 3]) -> [f32; 3] {
+        let amplitude = 10.0_f32.powf(gain / 40.0);
+        let damping = (q * amplitude).recip();
+        [
+            (PI * frequency / rate).tan(),
+            damping,
+            damping * (amplitude * amplitude - 1.0),
+        ]
+    }
+
+    fn new(rate: f32, parameters: [f32; 3]) -> Self {
+        let coefficients = Self::coefficients(rate, parameters);
+        Self {
+            parameters,
+            target: coefficients,
+            coefficients,
+            channels: Default::default(),
+        }
+    }
+
+    fn render(&mut self, mut input: [f32; 2], slew: f32) -> [f32; 2] {
+        for (value, target) in self.coefficients.iter_mut().zip(self.target) {
+            *value += (target - *value) * slew;
+        }
+        let [g, damping, bell] = self.coefficients;
+        let normalization = (1.0 + g * (g + damping)).recip();
+        for (sample, channel) in input.iter_mut().zip(&mut self.channels) {
+            let (band, _) = channel.process(*sample, g, normalization);
+            *sample += bell * band;
+        }
+        input
+    }
+}
+
+pub(super) struct ParametricEq {
+    rate: f32,
+    slew: f32,
+    bands: [PeakBand; 3],
+    enabled: bool,
+    mix: f32,
+}
+
+impl ParametricEq {
+    pub(super) fn new(rate: f32) -> Self {
+        Self {
+            rate,
+            slew: smoothing(rate, 0.012),
+            bands: EQ_DEFAULTS.map(|parameters| PeakBand::new(rate, parameters)),
+            enabled: true,
+            mix: 1.0,
+        }
+    }
+
+    pub(super) fn set(&mut self, index: usize, value: f32) {
+        self.update(index, value, false);
+    }
+
+    pub(super) fn automate(&mut self, index: usize, value: f32) {
+        self.update(index, value, true);
+    }
+
+    fn update(&mut self, index: usize, value: f32, immediate: bool) {
+        if index >= 9 || !value.is_finite() {
+            return;
+        }
+        let band_index = index / 3;
+        let parameter = index % 3;
+        let [min, max] = match parameter {
+            0 => EQ_FREQUENCIES[band_index],
+            1 => [-12.0, 12.0],
+            _ => [0.35, 8.0],
+        };
+        let band = &mut self.bands[band_index];
+        let value = value.clamp(min, max);
+        if band.parameters[parameter] != value {
+            band.parameters[parameter] = value;
+            band.target = PeakBand::coefficients(self.rate, band.parameters);
+        }
+        if immediate {
+            if parameter == 0 {
+                band.coefficients[0] = band.target[0];
+            } else {
+                band.coefficients[1..].copy_from_slice(&band.target[1..]);
+            }
+        }
+    }
+
+    pub(super) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    pub(super) fn render(&mut self, input: [f32; 2]) -> [f32; 2] {
+        let wet = self
+            .bands
+            .iter_mut()
+            .fold(input, |signal, band| band.render(signal, self.slew));
+        let target = if self.enabled { 1.0 } else { 0.0 };
+        self.mix += (target - self.mix) * self.slew;
+        if (target - self.mix).abs() < 0.00005 {
+            self.mix = target;
+        }
+        match self.mix {
+            0.0 => input,
+            1.0 => wet,
+            amount => std::array::from_fn(|i| input[i] + (wet[i] - input[i]) * amount),
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        for band in &mut self.bands {
+            band.channels = Default::default();
+        }
     }
 }
 
@@ -171,6 +302,74 @@ mod tests {
             }
         }
         20.0 * (energy * 4.0 / frames as f32).sqrt().log10()
+    }
+
+    #[test]
+    fn equalizer_bypasses_exactly_and_restores_the_edited_curve() {
+        let mut eq = ParametricEq::new(48_000.0);
+        let input = |i: usize| [(TAU * 410.0 * i as f32 / 48_000.0).cos(), 0.0];
+        eq.set_enabled(false);
+        eq.render(input(0));
+        assert!(eq.mix < 1.0 && eq.mix > 0.99);
+        eq.set(4, -9.0);
+        for i in 1..6_000 {
+            eq.render(input(i));
+        }
+        for i in 6_000..6_100 {
+            assert_eq!(eq.render(input(i)), input(i));
+        }
+        eq.set_enabled(true);
+        eq.render(input(6_100));
+        assert!(eq.mix > 0.0 && eq.mix < 0.01);
+        let mut energy = 0.0;
+        let mut dry_energy = 0.0;
+        for i in 6_101..18_000 {
+            let sample = input(i);
+            let output = eq.render(sample);
+            if i >= 12_000 {
+                energy += output[0].powi(2);
+                dry_energy += sample[0].powi(2);
+            }
+        }
+        assert!(energy / dry_energy < 0.22);
+    }
+
+    #[test]
+    fn parametric_eq_matches_gain_at_the_center_and_defaults_to_a_warm_curve() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let response = |mut eq: ParametricEq, frequency: f32| {
+                let mut energy = 0.0;
+                let mut input_energy = 0.0;
+                let count = (rate * 0.12) as usize;
+                for i in 0..count {
+                    let sample = (TAU * frequency * i as f32 / rate).sin();
+                    let [left, right] = eq.render([sample, 0.0]);
+                    assert_eq!(right, 0.0);
+                    if i >= count / 2 {
+                        energy += left * left;
+                        input_energy += sample * sample;
+                    }
+                }
+                10.0 * (energy / input_energy).log10()
+            };
+            let isolated = |gain, q| {
+                let mut eq = ParametricEq::new(rate);
+                eq.automate(1, 0.0);
+                eq.automate(3, 1_000.0);
+                eq.automate(4, gain);
+                eq.automate(5, q);
+                eq
+            };
+            for gain in [-9.0, 9.0] {
+                assert!((response(isolated(gain, 2.0), 1_000.0) - gain).abs() < 0.05);
+            }
+            assert!(
+                response(isolated(9.0, 0.5), 2_000.0) > response(isolated(9.0, 4.0), 2_000.0) + 3.0
+            );
+            assert!(response(ParametricEq::new(rate), 145.0) > 2.5);
+            assert!(response(ParametricEq::new(rate), 410.0) > 3.0);
+            assert!(response(ParametricEq::new(rate), 7_000.0).abs() < 0.15);
+        }
     }
 
     #[test]

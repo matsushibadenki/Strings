@@ -17,7 +17,7 @@
 		381232F0F0A1747AEF43794E /* StringsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499C51301DD1E5B8253DB29 /* StringsModel.swift */; };
 		3FCC3E0CA19E353043183C88 /* StringsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7499C51301DD1E5B8253DB29 /* StringsModel.swift */; };
 		449F2CE964A7F09CEB89991D /* StringsAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEF460F2363DAEEBDD7D3227 /* StringsAudio.swift */; };
-		459929B7FEE2FA27A63A48E1 /* StringsAU-iOS.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 898F341330C286B9FD370034 /* StringsAU-iOS.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		459929B7FEE2FA27A63A48E1 /* StringsAudioUnit.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 898F341330C286B9FD370034 /* StringsAudioUnit.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		46D1DC1596927785E9358B26 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = C2BAA0A88C0C2DE20D6817C4 /* Localizable.strings */; };
 		51809F78F86B384E61739ACE /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = C2BAA0A88C0C2DE20D6817C4 /* Localizable.strings */; };
 		66F832A246C68D93501D518D /* PerformanceParameter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F97FEEB1C8DFBD75CC6E03 /* PerformanceParameter.swift */; };
@@ -32,7 +32,7 @@
 		9D47CACEE9F75D3338BDB296 /* PerformanceParameter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04F97FEEB1C8DFBD75CC6E03 /* PerformanceParameter.swift */; };
 		9E02FB09A59919C75606B9BD /* MIDIInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B2D43A286C69052A9C2C32 /* MIDIInput.swift */; };
 		A19610214947CAA5740CE757 /* StringsMIDI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3432CB5F1C8BA639553AE14D /* StringsMIDI.swift */; };
-		A2B73F45A6E33EBE10359743 /* StringsAU-macOS.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8A9A5F27082F3F9CFB718469 /* StringsAU-macOS.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A2B73F45A6E33EBE10359743 /* StringsAudioUnit.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8A9A5F27082F3F9CFB718469 /* StringsAudioUnit.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A45572EB378C1B4DA3F04522 /* MIDIInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B2D43A286C69052A9C2C32 /* MIDIInput.swift */; };
 		C5922AE90835CAB88E2C908C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7AB28F0C6C51B8FD52E7E7FB /* InfoPlist.strings */; };
 		CD113DFF92DEBE0E6B0BCD3C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7AB28F0C6C51B8FD52E7E7FB /* InfoPlist.strings */; };
@@ -71,7 +71,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				A2B73F45A6E33EBE10359743 /* StringsAU-macOS.appex in Embed Foundation Extensions */,
+				A2B73F45A6E33EBE10359743 /* StringsAudioUnit.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -82,7 +82,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				459929B7FEE2FA27A63A48E1 /* StringsAU-iOS.appex in Embed Foundation Extensions */,
+				459929B7FEE2FA27A63A48E1 /* StringsAudioUnit.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -92,15 +92,15 @@
 /* Begin PBXFileReference section */
 		00D05D03E4D93702393A948D /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		04F97FEEB1C8DFBD75CC6E03 /* PerformanceParameter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceParameter.swift; sourceTree = "<group>"; };
-		05459B652D8AF4991827D2BC /* Strings.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Strings.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		05459B652D8AF4991827D2BC /* Strings.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Strings.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DFF1205E41220D7A3B02C7C /* KeyboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardView.swift; sourceTree = "<group>"; };
 		2D172CB7DCCDDE856A3C5F58 /* anime.umd.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = anime.umd.min.js; sourceTree = "<group>"; };
 		3432CB5F1C8BA639553AE14D /* StringsMIDI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringsMIDI.swift; sourceTree = "<group>"; };
-		431A49D215B6148FC9EFAA66 /* Strings-macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Strings-macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		431A49D215B6148FC9EFAA66 /* Strings.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Strings.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4DD460766CA8600389E46FC9 /* Anime-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Anime-LICENSE.txt"; sourceTree = "<group>"; };
 		7499C51301DD1E5B8253DB29 /* StringsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringsModel.swift; sourceTree = "<group>"; };
-		898F341330C286B9FD370034 /* StringsAU-iOS.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = "StringsAU-iOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
-		8A9A5F27082F3F9CFB718469 /* StringsAU-macOS.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "StringsAU-macOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		898F341330C286B9FD370034 /* StringsAudioUnit.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = StringsAudioUnit.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		8A9A5F27082F3F9CFB718469 /* StringsAudioUnit.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = StringsAudioUnit.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8F63B336F7A227FD7C4F54F7 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		967C321E78AA91E6EA3ECC76 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		9D3E0EBFC731A03ED2582A93 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -143,10 +143,10 @@
 		C72077077B098C1F72832758 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				431A49D215B6148FC9EFAA66 /* Strings-macOS.app */,
+				431A49D215B6148FC9EFAA66 /* Strings.app */,
 				05459B652D8AF4991827D2BC /* Strings.app */,
-				898F341330C286B9FD370034 /* StringsAU-iOS.appex */,
-				8A9A5F27082F3F9CFB718469 /* StringsAU-macOS.appex */,
+				898F341330C286B9FD370034 /* StringsAudioUnit.appex */,
+				8A9A5F27082F3F9CFB718469 /* StringsAudioUnit.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -190,7 +190,7 @@
 			packageProductDependencies = (
 			);
 			productName = "Strings-macOS";
-			productReference = 431A49D215B6148FC9EFAA66 /* Strings-macOS.app */;
+			productReference = 431A49D215B6148FC9EFAA66 /* Strings.app */;
 			productType = "com.apple.product-type.application";
 		};
 		980854D9C9E45ABAFEF4D691 /* StringsAU-iOS */ = {
@@ -209,7 +209,7 @@
 			packageProductDependencies = (
 			);
 			productName = "StringsAU-iOS";
-			productReference = 898F341330C286B9FD370034 /* StringsAU-iOS.appex */;
+			productReference = 898F341330C286B9FD370034 /* StringsAudioUnit.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 		A6315CBAB0F3B693F8A7EFBE /* StringsAU-macOS */ = {
@@ -228,7 +228,7 @@
 			packageProductDependencies = (
 			);
 			productName = "StringsAU-macOS";
-			productReference = 8A9A5F27082F3F9CFB718469 /* StringsAU-macOS.appex */;
+			productReference = 8A9A5F27082F3F9CFB718469 /* StringsAudioUnit.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 		EBD788B68B9380C8B29F4ED9 /* Strings */ = {
@@ -259,9 +259,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
-				TargetAttributes = {
-				};
+				LastUpgradeCheck = 2730;
 			};
 			buildConfigurationList = 7F0D091B3199DAE9B8E2D608 /* Build configuration list for PBXProject "Strings" */;
 			developmentRegion = en;
@@ -511,6 +509,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = AudioUnit/StringsAU.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = AudioUnit/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -609,6 +608,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = AudioUnit/StringsAU.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = AudioUnit/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -627,6 +627,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -658,6 +659,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 4;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -684,6 +686,7 @@
 					"-lstrings_native",
 				);
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/NativeEngine/StringsDSP.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -696,6 +699,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Strings;
@@ -714,6 +718,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -745,6 +750,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 4;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -778,6 +784,7 @@
 					"-lstrings_native",
 				);
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/NativeEngine/StringsDSP.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -790,6 +797,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Strings;

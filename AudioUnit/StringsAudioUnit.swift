@@ -31,14 +31,24 @@ final class StringsAudioUnit: AUAudioUnit {
         let settings = performance
         let parameters = PerformanceParameter.allCases.map { control in
             var flags: AudioUnitParameterOptions = [.flag_IsReadable, .flag_IsWritable]
-            if !control.isSwitch { flags.insert(.flag_CanRamp) }
+            if !control.isSwitch && !control.isIndexed { flags.insert(.flag_CanRamp) }
+            let unit: AudioUnitParameterUnit
+            if control.usesHertz { unit = .hertz }
+            else if control.usesDecibels { unit = .decibels }
+            else if control.isSwitch { unit = .boolean }
+            else if control.isIndexed { unit = .indexed }
+            else if control.eqIndex != nil { unit = .generic }
+            else { unit = .percent }
+            let valueStrings = control == .instrument ? InstrumentModel.allCases.map {
+                NSLocalizedString($0.label, bundle: bundle, comment: "")
+            } : nil
             let parameter = AUParameterTree.createParameter(
                 withIdentifier: control.identifier,
                 name: NSLocalizedString(control.label, bundle: bundle, comment: ""),
                 address: AUParameterAddress(control.rawValue),
                 min: control.range.lowerBound, max: control.range.upperBound,
-                unit: control.usesHertz ? .hertz : (control.isSwitch ? .boolean : .percent), unitName: nil,
-                flags: flags, valueStrings: nil, dependentParameters: nil
+                unit: unit, unitName: nil,
+                flags: flags, valueStrings: valueStrings, dependentParameters: nil
             )
             parameter.value = control.defaultValue
             return parameter
@@ -131,7 +141,7 @@ private final class InstrumentRender {
     private var pizzicato = false
     private var ramps = [ParameterRamp?](repeating: nil, count: PerformanceParameter.allCases.count)
     // One bit per published address. Iterate only the parameters currently ramping.
-    private var activeRamps: UInt32 = 0
+    private var activeRamps: UInt64 = 0
 
     init(sampleRate: Double, capacity: AUAudioFrameCount) {
         self.capacity = capacity
@@ -209,7 +219,7 @@ private final class InstrumentRender {
                     let value = control.clamped(parameter.value)
                     settings[control] = value
                     let duration = head.eventType == .parameterRamp ? parameter.rampDurationSampleFrames : 0
-                    if duration > 0, !control.isSwitch {
+                    if duration > 0, !control.isSwitch, !control.isIndexed {
                         beginRamp(control, target: value, duration: duration)
                     } else {
                         cancelRamp(control)

@@ -13,11 +13,15 @@ enum AUParameterChecks {
         let tree = unit.parameterTree!
         // A session saved by a host identifies each control by its published address.
         let contract: [(String, Float)] = [
-            ("roomReverb", 30), ("brightness", 45), ("bowPosition", 75), ("legato", 0), ("spiccato", 0),
+            ("roomReverb", 0), ("brightness", 45), ("bowPosition", 75), ("legato", 0), ("spiccato", 0),
             ("expression", 100), ("vibrato", 100), ("bowBite", 50), ("legatoTransition", 50),
             ("bowPressure", 50), ("body", 100), ("ensemble", 100), ("volume", 100), ("bowTravel", 50),
             ("tuning", 440), ("bowSpeed", 50), ("waveguide", 1),
             ("filterEnabled", 0), ("filterCutoff", 8_000), ("filterResonance", 0), ("filterSlope12", 0),
+            ("stringSelection", 0), ("fingerPosition", 0), ("harmonics", 0), ("tremolo", 0), ("mute", 0),
+            ("lowEqFrequency", 145), ("lowEqGain", 2.5), ("lowEqQ", 0.75),
+            ("midEqFrequency", 410), ("midEqGain", 3), ("midEqQ", 0.9),
+            ("highEqFrequency", 4_800), ("highEqGain", 0), ("highEqQ", 1), ("eqEnabled", 1), ("instrument", 0),
         ]
         precondition(tree.allParameters.count == contract.count)
         for (address, entry) in contract.enumerated() {
@@ -28,6 +32,12 @@ enum AUParameterChecks {
             precondition(tree.implementorValueProvider(parameter) == alternate, entry.0)
             parameter.value = entry.1
         }
+
+        precondition(tree.parameter(withAddress: 12)!.maxValue == 200)
+        precondition(tree.parameter(withAddress: 21)!.maxValue == 4)
+        precondition(tree.parameter(withAddress: 22)!.maxValue == 12)
+        precondition(!tree.parameter(withAddress: 21)!.flags.contains(.flag_CanRamp))
+        precondition(!tree.parameter(withAddress: 22)!.flags.contains(.flag_CanRamp))
 
         let frames: AUAudioFrameCount = 512
         unit.maximumFramesToRender = frames
@@ -55,22 +65,32 @@ enum AUParameterChecks {
         // Render the same events directly and via the public AU host scheduling API.
         let midi: [UInt8] = [0x90, 69, 90]
         midi.withUnsafeBufferPointer { unit.scheduleMIDIEventBlock!(12, 0, $0.count, $0.baseAddress!) }
-        unit.scheduleParameterBlock(127, 0, 12, 21)
+        unit.scheduleParameterBlock(127, 0, 12, 175)
         unit.scheduleParameterBlock(127, 0, 17, 1)
         unit.scheduleParameterBlock(127, 0, 18, 950)
         unit.scheduleParameterBlock(127, 0, 19, 50)
         unit.scheduleParameterBlock(127, 0, 20, 1)
+        unit.scheduleParameterBlock(127, 0, 25, 1)
+        unit.scheduleParameterBlock(127, 0, 35, 0)
+        unit.scheduleParameterBlock(127, 0, 36, 2)
+        unit.scheduleParameterBlock(5, 0, 21, 2)
+        unit.scheduleParameterBlock(6, 0, 24, 1)
         expectedLeft.withUnsafeMutableBufferPointer { left in
             expectedRight.withUnsafeMutableBufferPointer { right in
                 let l = left.baseAddress!, r = right.baseAddress!
                 reference.render(l, r, frames: 12)
+                reference.setPerformance(.stringSelection, value: 2)
+                reference.setPerformance(.tremolo, value: 1)
                 reference.noteOn(69, velocity: 90.0 / 127)
                 reference.render(l + 12, r + 12, frames: 115)
-                reference.setPerformance(.volume, value: 21)
+                reference.setPerformance(.volume, value: 175)
                 reference.setPerformance(.filterEnabled, value: 1)
                 reference.setPerformance(.filterCutoff, value: 950)
                 reference.setPerformance(.filterResonance, value: 50)
                 reference.setPerformance(.filterSlope12, value: 1)
+                reference.setPerformance(.mute, value: 1)
+                reference.setPerformance(.eqEnabled, value: 0)
+                reference.setPerformance(.instrument, value: 2)
                 reference.render(l + 127, r + 127, frames: frames - 127)
             }
         }
@@ -79,7 +99,7 @@ enum AUParameterChecks {
         precondition(expectedLeft.contains { abs($0) > 0.0001 })
         checkBlock()
         unit.reset()
-        precondition(tree.parameter(withAddress: 12)!.value == 21)
+        precondition(tree.parameter(withAddress: 12)!.value == 175)
         for sampleRate in [48_000.0, 96_000.0] {
             try checkMIDIPacketsInMono(description, sampleRate: sampleRate)
         }
@@ -132,6 +152,9 @@ enum AUParameterChecks {
         let cutoffTarget: Float = 460
         let nextCutoff: Float = 6_200
         let resonanceTarget: Float = 85
+        let eqStart = warmup + 47
+        let eqDuration = 180
+        let eqTarget: Float = -9
 
         func interpolate(_ start: Float, _ end: Float, _ offset: Int, _ duration: Int) -> Float {
             if offset == duration { return end }
@@ -146,6 +169,7 @@ enum AUParameterChecks {
                 schedule(Int64(resonanceStart), UInt32(resonanceDuration), 19, resonanceTarget)
                 schedule(Int64(retarget), UInt32(retargetDuration), 18, nextCutoff)
                 schedule(Int64(interrupt), UInt32(interruptDuration), 18, finalCutoff)
+                schedule(Int64(eqStart), UInt32(eqDuration), 33, eqTarget)
             }
             precondition(render(&flags, &timestamp, frames, 0, pcm.mutableAudioBufferList, nil) == noErr)
             for i in 0..<Int(frames) {
@@ -166,6 +190,9 @@ enum AUParameterChecks {
                     let interruptedValue = interpolate(secondCutoffStart, nextCutoff, interrupt - retarget, retargetDuration)
                     reference.automate(.filterCutoff, value: interpolate(interruptedValue, finalCutoff, sample - interrupt, interruptDuration))
                 }
+                if (eqStart...eqStart + eqDuration).contains(sample) {
+                    reference.automate(.highEqGain, value: interpolate(0, eqTarget, sample - eqStart, eqDuration))
+                }
                 reference.render(&left, &right, frames: 1)
                 precondition(pcm.floatChannelData![0][i] == left && pcm.floatChannelData![1][i] == right,
                              "Filter ramp differs from reference at sample \(sample)")
@@ -174,6 +201,7 @@ enum AUParameterChecks {
         }
         precondition(tree.implementorValueProvider(tree.parameter(withAddress: 18)!) == finalCutoff)
         precondition(tree.implementorValueProvider(tree.parameter(withAddress: 19)!) == resonanceTarget)
+        precondition(tree.implementorValueProvider(tree.parameter(withAddress: 33)!) == eqTarget)
     }
 
     private static func checkMIDIPacketsInMono(_ description: AudioComponentDescription,
